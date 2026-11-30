@@ -155,7 +155,7 @@ try {
       // edits 走 multipart、generations 走 JSON；只有 JSON 载荷才按 model 分流到 Seedream 图层拆分
       const contentType = String(request.headers["content-type"] ?? "");
       const imageBody = contentType.includes("application/json") ? JSON.parse(body.toString("utf8") || "{}") : {};
-      if (imageBody.model === "doubao-seedream-5.0-pro-layerize") {
+      if (imageBody.model === "doubao-seedream-5.0-pro-layerize" || imageBody.model === "doubao-seedream-5-5-261028") {
         observed.layerizeRequests.push(imageBody);
         // 火山方舟同步协议：data 下标 0 是已补绘底图（z_index 0）、后续是带 alpha 的图层
         response.writeHead(200, { "content-type": "application/json" });
@@ -252,6 +252,7 @@ try {
       { id: "sam-3", supportsVision: false, supportsThinking: false, supportsTools: false, supportsStructuredOutput: false, imageApiKind: null, segmentationProtocol: "fal" },
       { id: "grounded-sam-2", supportsVision: false, supportsThinking: false, supportsTools: false, supportsStructuredOutput: false, imageApiKind: null, segmentationProtocol: "grounded_sam" },
       { id: "doubao-seedream-5.0-pro-layerize", supportsVision: false, supportsThinking: false, supportsTools: false, supportsStructuredOutput: false, imageApiKind: null, segmentationProtocol: "seedream_layerize" },
+      { id: "doubao-seedream-5-5-261028", supportsVision: false, supportsThinking: false, supportsTools: false, supportsStructuredOutput: false, imageApiKind: null, segmentationProtocol: "seedream_layerize" },
       { id: "sam3", supportsVision: false, supportsThinking: false, supportsTools: false, supportsStructuredOutput: false, imageApiKind: null, segmentationProtocol: "gitee_sam3" }
     ]
   });
@@ -441,6 +442,15 @@ try {
   assert.equal(layerExportHistory.exports[0].id, promptExport.layerExport.id);
   const historicalPsd = await fetch(`${base}${layerExportHistory.exports[2].psdDownloadUrl}`);
   assert.equal(historicalPsd.status, 200);
+  // Seedream 5.5 图层拆分链路：勾选元素数映射 layer_decomposition_options.max_images（含底图 = 元素数 + 1），
+  // 5.0 系请求形状不变（未知字段不下发）。
+  assert.equal(observed.layerizeRequests[0].layer_decomposition_options, undefined);
+  await requestJson(`${base}/projects/${project.id}`, "PATCH", { segmentationModel: { providerId: provider.id, modelId: "doubao-seedream-5-5-261028", protocol: "seedream_layerize" } });
+  const seedream55Export = await requestJson(`${base}/outputs/${outputs[0].id}/layer-exports`, "POST", { planId: layerPlan.id, elements: [{ id: "el-1", name: "保温杯瓶身", source: "auto" }] });
+  const seedream55Job = await waitJob(base, seedream55Export.job.id);
+  assert.equal(seedream55Job.status, "SUCCEEDED");
+  assert.equal(observed.layerizeRequests[2].model, "doubao-seedream-5-5-261028");
+  assert.deepEqual(observed.layerizeRequests[2].layer_decomposition_options, { max_images: 2 });
   // gitee_sam3 协议链路：Gitee AI（模力方舟）SAM3 pipeline，Bearer 认证 + multipart 表单，只支持文本提示（无框输入）
   const giteeProbe = await requestJson(`${base}/providers/${provider.id}/test`, "POST", { modelId: "sam3", kind: "segmentation" });
   assert.equal(giteeProbe.ok, true);

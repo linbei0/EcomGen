@@ -1,13 +1,20 @@
+import { isSeedream55Model } from "@ecomgen/contracts";
+
 import { requestSignal } from "./abort.js";
 import { ProviderConnection, ProviderError } from "./openai-compatible.js";
 
 /**
- * 火山方舟 Seedream 图层拆分适配器（协议于 2026-09 对照火山方舟官方 OpenAPI 校对）：
+ * 火山方舟 Seedream 图层拆分适配器（协议于 2026-11 对照火山方舟官方 OpenAPI 校对，含 5.5 新字段）：
  * - 请求：同步 POST {baseUrl}/images/generations，Bearer 认证；baseUrl 形如
  *   https://ark.cn-beijing.volces.com/api/v3，路径按相对拼接（OpenAI 风格 …/v1 base 同样兼容）。
  * - body：image 恰好 1 张（data URI 或公网 URL）；layer_decomposition 必须显式开启（默认 false）；
- *   watermark 关闭以避免污染像素保护结果；output_format 固定 png 保留图层 alpha；
+ *   watermark 关闭以避免污染像素保护结果；output_format 固定 png 保留图层 alpha
+ *   （官方约束：图层拆分下 output_format 只控制底图，图层恒为 png）；
  *   response_format 用 url（返回 CDN 链接，取到即下载）。
+ * - 5.5 专属字段 layer_decomposition_options.max_images：元素上限从 5.0 系的 16 层升到 99 层，
+ *   官方按 max_images 预扣 IPM（实际不足释放）；仅在模型命中 5.5 家族时下发，5.0 收到未知
+ *   字段的行为没有承诺。text_recognition（富文本 OCR）暂不启用：当前 PIXEL_PROTECTED 流程只
+ *   消费图层 alpha 选区，OCR 文字与样式属于另一条文字编辑链路，不接不影响正确性。
  * - prompt：不传=自动拆分全部主要元素；自然语言指定元素；`<bbox>x1 y1 x2 y2</bbox>` 为归一化 0-1000
  *   左上右下坐标，可多个（Worker 把手动框选换算成该标签）。
  * - 响应 data[] 与图片下标对齐：z_index 0 是底图（无 name/bbox，被拆走主体后已补绘），
@@ -18,8 +25,12 @@ import { ProviderConnection, ProviderError } from "./openai-compatible.js";
  */
 export const DEFAULT_SEEDREAM_LAYERIZE_MODEL = "doubao-seedream-5.0-pro-layerize";
 
-// 同步接口一次最多返回约 17 张图层，出图可能超过常规请求超时；结果下载是独立 CDN 请求，超时更短。
-const SUBMIT_TIMEOUT_MS = 300_000;
+/** 5.5 的 max_images 合法区间（含底图与图层；官方默认 30）。 */
+const MAX_IMAGES_RANGE = { min: 2, max: 100 } as const;
+
+// 5.0 时代同步接口一次最多返回约 17 张图；5.5 的 max_images 上限 100 张，同步等待显著更长，
+// 与 openai-compatible 生图请求的环境上限（10 分钟）对齐。结果下载是逐张独立 CDN 请求，超时维持更短。
+const SUBMIT_TIMEOUT_MS = 600_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 export interface SeedreamLayerizeInput {
@@ -29,6 +40,11 @@ export interface SeedreamLayerizeInput {
   prompt?: string;
   /** 输出档位；auto 跟随输入分辨率，非 auto 时映射为方舟 size 参数。 */
   quality?: "auto" | "1K" | "1.5K" | "2K";
+  /**
+   * 期望输出图片总数（含底图与图层），映射 5.5 的 layer_decomposition_options.max_images 并夹紧
+   * 进官方区间；非 5.5 模型忽略该值不下发（未知字段对 5.0 的行为没有承诺）。
+   */
+  maxImages?: number;
   /** 调用方取消信号；中断会真正断开在途请求，避免取消后继续等待并按次计费。 */
   signal?: AbortSignal;
 }
@@ -57,8 +73,9 @@ export class SeedreamLayerizeProvider {
 
   public async layerize(input: SeedreamLayerizeInput): Promise<SeedreamLayerizeResult> {
     // 模型 id 来自任务快照（Worker 传入），保证“配置的模型”与“实际请求的模型”一致。
+    const modelId = this.options.modelId ?? DEFAULT_SEEDREAM_LAYERIZE_MODEL;
     const payload: Record<string, unknown> = {
-      model: this.options.modelId ?? DEFAULT_SEEDREAM_LAYERIZE_MODEL,
+      model: modelId,
       image: input.imageUrl,
       layer_decomposition: true,
       response_format: "url",
@@ -67,6 +84,10 @@ export class SeedreamLayerizeProvider {
     };
     if (input.prompt !== undefined && input.prompt.trim().length > 0) payload.prompt = input.prompt.trim();
     if (input.quality && input.quality !== "auto") payload.size = input.quality;
+    if (input.maxImages !== undefined && isSeedream55Model(modelId)) {
+      // 官方按 max_images 预扣额度：夹紧进 [2,100]，不合法值在这里收敛而不是发出会被拒的请求。
+      payload.layer_decomposition_options = { max_images: Math.min(MAX_IMAGES_RANGE.max, Math.max(MAX_IMAGES_RANGE.min, Math.round(input.maxImages))) };
+    }
     // 计费请求只发一次，失败/取消如实上报，交由任务状态与人工重试决定，不自动重发。
     const response = await fetch(this.endpoint("images/generations"), {
       method: "POST",

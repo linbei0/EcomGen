@@ -63,7 +63,7 @@ export function resolvePatternBackground(input: ResolvePatternBackgroundInput): 
 function unsupportedTransparentMessage(input: ResolvePatternBackgroundInput): string {
   const reason = `模型 ${input.model.id} 不支持透明底（它的 images 接口没有 background 参数，只会按提示词画一块看起来透明的棋盘格）`;
   return input.mode === "TRANSPARENT"
-    ? `所选${reason}。请改用 gpt-image-1 / 1.5 / 2 系列，或把底版改成白底（白底图可走「提取」链路再转透明底）。`
+    ? `所选${reason}。请改用 gpt-image-1 / 1.5 / 2 系列或 doubao-seedream-5-5，或把底版改成白底（白底图可走「提取」链路再转透明底）。`
     : `源花型是透明底，所选${reason}，硬跑会把透明底换成白底或棋盘格。请改用支持透明底的模型，或把底版明确改成白底。`;
 }
 

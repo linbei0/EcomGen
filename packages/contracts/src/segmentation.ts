@@ -3,6 +3,8 @@
  * api/worker/web 的协议校验、探测分派、元素上限与显示名都从此派生，
  * 不再在各业务文件里维护逐协议的枚举副本。
  */
+import { isSeedream55Model } from "./image-model-params.js";
+
 export const SEGMENTATION_PROTOCOLS = ["fal", "grounded_sam", "seedream_layerize", "gitee_sam3"] as const;
 
 export type SegmentationProtocol = (typeof SEGMENTATION_PROTOCOLS)[number];
@@ -25,6 +27,16 @@ export const SEGMENTATION_PROTOCOL_CAPABILITIES: Record<SegmentationProtocol, Se
 
 /** 未选择分割模型时的画框数量默认上限，取 fal 渠道的上限。 */
 export const DEFAULT_MAX_LAYER_EXPORT_ELEMENTS = SEGMENTATION_PROTOCOL_CAPABILITIES.fal.maxElements;
+
+/**
+ * 图层拆分的单次元素上限随模型代际变化：Seedream 5.5 官方为 1 底图 + 99 图层，5.0 系为 16，
+ * 其余协议不随模型分档。判定用宽松家族匹配（同 image-model-params 的 profile）：网关变体误判
+ * 只会让上限多算几个，上游以明确错误拒绝；不像透明底判错那样产生静默吞字段的付费损失。
+ */
+export function layerExportElementLimit(protocol: SegmentationProtocol, modelId: string): number {
+  if (protocol === "seedream_layerize" && isSeedream55Model(modelId)) return 99;
+  return SEGMENTATION_PROTOCOL_CAPABILITIES[protocol].maxElements;
+}
 
 /** 未知值守卫：api/worker/web 的枚举校验共用，替代逐协议的字面量比较链。 */
 export function isSegmentationProtocol(value: unknown): value is SegmentationProtocol {

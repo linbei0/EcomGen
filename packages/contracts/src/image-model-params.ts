@@ -19,10 +19,10 @@ export const DEFAULT_IMAGE_OUTPUT_FORMAT: ImageOutputFormatValue = "png";
  * imageConfig，由 gemini 适配器消化。模型判定沿用 input_fidelity 的前缀启发先例：
  * 未知模型一律走最保守路径，不认识的一律不下发，请求形状与旧行为等价。
  *
- * Seedream 推荐尺寸表与像素约束来自火山方舟《图片生成 API》文档（多镜像核对，2026-10）：
+ * Seedream 推荐尺寸表与像素约束来自火山方舟《图片生成 API》文档（多镜像核对，2026-11）：
  * 显式像素的总像素区间 4.0 为 [1280x720, 4096x4096]、4.5/5.0-lite 下限抬到 2560x1440、
- * 5.0-pro 上限约 4624220；比例允许 [1/16, 16]。官方未给 4:5/5:4 推荐值，按档位像素
- * 预算现算并夹紧进区间。
+ * 5.0-pro 上限约 4624220、5.5 收窄为 [1280x720, 2880x2880] 且无 4K 档；比例允许 [1/16, 16]。
+ * 官方未给 4:5/5:4 推荐值，按档位像素预算现算并夹紧进区间。
  */
 
 export type SeedreamAspect = Exclude<ImageAspectRatio, "AUTO">;
@@ -51,7 +51,31 @@ const SEEDREAM_45_RECOMMENDED: Record<ImageResolution, Partial<Record<SeedreamAs
   "2K": { ...SEEDREAM_40_RECOMMENDED["2K"], "16:9": "2560x1440", "9:16": "1440x2560", "21:9": "3024x1296" },
 };
 
+// 5.5 官方推荐表（图片生成 API 文档，2026-11）：1K 档的 16:9/9:16/21:9 与 4.0 表不同（1424x800 系），
+// 2K 档的 16:9 为 2816x1584。1.5K 档（1536 系）官方已支持，但 ImageResolution 枚举尚未登记，
+// 待契约扩展后补入；4K 档不存在，越级档位由 clampSeedreamTier 收敛到 2K。
+const SEEDREAM_55_RECOMMENDED: Record<ImageResolution, Partial<Record<SeedreamAspect, string>>> = {
+  "1K": { "1:1": "1024x1024", "4:3": "1152x864", "3:4": "864x1152", "3:2": "1248x832", "2:3": "832x1248", "16:9": "1424x800", "9:16": "800x1424", "21:9": "1568x672" },
+  "2K": { "1:1": "2048x2048", "4:3": "2368x1776", "3:4": "1776x2368", "3:2": "2496x1664", "2:3": "1664x2496", "16:9": "2816x1584", "9:16": "1584x2816", "21:9": "3136x1344" },
+  "4K": {},
+};
+
+/** Seedream 5.5 家族（含 dola- 前缀与网关变体）；99 层拆分等代际能力跟随该判定，见 segmentation 的 layerExportElementLimit。 */
+const SEEDREAM_55_PATTERN = /seedream[-_.]?5[-_.]?5(?!\d)/i;
+
 const SEEDREAM_PROFILES: Array<{ pattern: RegExp; profile: SeedreamProfile }> = [
+  {
+    // doubao-seedream-5-5-261028、dola-seedream-5-5-261028 等；5.5 家族先于 5.0 系列判定。
+    pattern: SEEDREAM_55_PATTERN,
+    profile: {
+      minTotalPixels: 921_600,
+      maxTotalPixels: 8_294_400,
+      // 官方为 1K/1.5K/2K 三档；1.5K 待枚举扩展接入，先登记 1K/2K。
+      tiers: ["1K", "2K"],
+      supportsOutputFormat: true,
+      recommended: SEEDREAM_55_RECOMMENDED,
+    },
+  },
   {
     // 覆盖 doubao-seedream-5-0-pro、dola-seedream-5-0-pro 等；须先于 lite 家族判定。
     pattern: /seedream[-_.]?5[-_.]?0[-_.]?pro/i,
@@ -100,6 +124,11 @@ export function seedreamProfileFor(modelId: string): SeedreamProfile | null {
 
 export function isSeedreamImageModel(modelId: string): boolean {
   return seedreamProfileFor(modelId) !== null;
+}
+
+/** Seedream 5.5 家族判定：宽松匹配（与 profile 同源复用同一 pattern），供图层拆分的代际能力分支消费。 */
+export function isSeedream55Model(modelId: string): boolean {
+  return SEEDREAM_55_PATTERN.test(modelId.trim());
 }
 
 const GPT_IMAGE_FAMILY = /^gpt-image/i;

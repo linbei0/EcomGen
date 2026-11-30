@@ -16,6 +16,12 @@ describe("Seedream 尺寸映射（火山方舟官方推荐表）", () => {
     expect(resolveOpenAiImageSize(model, "2K", "3:4", "1024x1024")).toBe("1728x2304");
     expect(resolveOpenAiImageSize(model, "4K", "16:9", "1024x1024")).toBe("5504x3040");
     expect(resolveOpenAiImageSize("doubao-seedream-4.5", "2K", "16:9", "1024x1024")).toBe("2560x1440");
+    // 5.5 的推荐表自成一套：1K 16:9 是 1424x800（非 4.0 表的 1280x720），2K 16:9 是 2816x1584。
+    expect(resolveOpenAiImageSize("doubao-seedream-5-5-261028", "1K", "16:9", "1024x1024")).toBe("1424x800");
+    expect(resolveOpenAiImageSize("doubao-seedream-5-5-261028", "2K", "16:9", "1024x1024")).toBe("2816x1584");
+    expect(resolveOpenAiImageSize("doubao-seedream-5-5-261028", "2K", "1:1", "1024x1024")).toBe("2048x2048");
+    // BytePlus 的 dola- 前缀同属 5.5 家族。
+    expect(resolveOpenAiImageSize("dola-seedream-5-5-261028", "1K", "3:4", "1024x1024")).toBe("864x1152");
   });
 
   it("AUTO 比例退回档位关键词，画布交给模型", () => {
@@ -45,6 +51,8 @@ describe("Seedream 尺寸映射（火山方舟官方推荐表）", () => {
     // 5.0-pro 上限约 4.6M 像素，没有 4K 档。
     expect(resolveOpenAiImageSize("dola-seedream-5-0-pro-260628", "4K", "1:1", "1024x1024")).toBe("2048x2048");
     expect(resolveOpenAiImageSize("dola-seedream-5-0-pro-260628", "2K", "3:4", "1024x1024")).toBe("1728x2304");
+    // 5.5 上限 2880x2880，没有 4K 档；4K 收敛到 2K。
+    expect(resolveOpenAiImageSize("doubao-seedream-5-5-261028", "4K", "1:1", "1024x1024")).toBe("2048x2048");
   });
 
   it("gpt-image-1.x 与未知模型维持 1024 家族折叠，与旧行为逐字节一致", () => {
@@ -87,14 +95,20 @@ describe("模型参数能力判定", () => {
     expect(isSeedreamImageModel("doubao-seedream-4-0-250828")).toBe(true);
     expect(isSeedreamImageModel("doubao-seedream-4.5")).toBe(true);
     expect(isSeedreamImageModel("dola-seedream-5-0-pro-260628")).toBe(true);
+    // 5.5 未登记 profile 时 watermark:false 不下发，每张图都会带“AI生成”水印——这是最严重的回归锚点。
+    expect(isSeedreamImageModel("doubao-seedream-5-5-261028")).toBe(true);
+    expect(isSeedreamImageModel("dola-seedream-5-5-261028")).toBe(true);
     expect(isSeedreamImageModel("gpt-image-1")).toBe(false);
     // 型号里的数字段（如 4-0-250828）不得误判成更高版本。
     expect(isSeedreamImageModel("doubao-seedream-4-0-250828")).toBe(true);
+    // 5-5 家族不得误吞 5-0 系列。
+    expect(isSeedreamImageModel("doubao-seedream-5-0-flash-260915")).toBe(true);
 
     expect(supportsOpenAiImageQuality("doubao-seedream-4-0-250828")).toBe(false);
     expect(supportsOpenAiImageOutputFormat("doubao-seedream-4-0-250828")).toBe(false);
     expect(supportsOpenAiImageOutputFormat("doubao-seedream-4.5")).toBe(true);
     expect(supportsOpenAiImageOutputFormat("dola-seedream-5-0-pro-260628")).toBe(true);
+    expect(supportsOpenAiImageOutputFormat("doubao-seedream-5-5-261028")).toBe(true);
   });
 
   it("quality 仅 gpt-image 家族支持", () => {
@@ -111,6 +125,12 @@ describe("模型参数能力判定", () => {
       outputFormat: false,
     });
     expect(imageParamSupportFor("doubao-seedream-4.5", "openai_images")!.resolutionTiers).toEqual(["2K", "4K"]);
+    // 5.5：1K/2K 两档（1.5K 待枚举扩展），png 默认且 output_format 可选。
+    expect(imageParamSupportFor("doubao-seedream-5-5-261028", "openai_images")).toEqual({
+      resolutionTiers: ["1K", "2K"],
+      quality: false,
+      outputFormat: true,
+    });
     expect(imageParamSupportFor("gpt-image-1", "openai_images")).toEqual({ resolutionTiers: ["1K"], quality: true, outputFormat: true });
     // gpt-image-2 起（含 2.5 等后缀变体）分辨率真实可调。
     expect(imageParamSupportFor("gpt-image-2", "openai_images")).toEqual({ resolutionTiers: ["1K", "2K", "4K"], quality: true, outputFormat: true });

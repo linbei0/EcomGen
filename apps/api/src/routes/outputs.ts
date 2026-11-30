@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { LayerExportRecord, LayerPlanRecord } from "@ecomgen/core";
 import { requestFingerprint } from "@ecomgen/core";
-import { CreateExportJobRequest, CreateLayerExportInput, CreateLayerPlanInput, SEGMENTATION_PROTOCOL_CAPABILITIES } from "@ecomgen/contracts";
+import { CreateExportJobRequest, CreateLayerExportInput, CreateLayerPlanInput, layerExportElementLimit } from "@ecomgen/contracts";
 import type { ApiContext } from "../context.js";
 import { ApiError } from "../errors.js";
 import { ensureProject, markDomainRecordFailed, missing, readSegmentationModel } from "../helpers.js";
@@ -84,10 +84,10 @@ export function registerOutputRoutes(app: FastifyInstance, ctx: ApiContext): voi
       if (element.source === "manual" && !element.bbox) throw new ApiError(400, "VALIDATION_ERROR", `手动元素「${element.name}」缺少画框坐标`);
       if (element.source === "auto" && !planElementIds.has(element.id)) throw new ApiError(409, "CONFLICT", `元素「${element.name}」不在识别结果中，请先完成图层识别再导出`);
     }
-    // 单次导出元素数受分割协议上限约束（Seedream 最多 16 层、SAM 单次最多 32 个对象），提前校验避免任务必然失败。
+    // 单次导出元素数受分割协议上限约束（Seedream 5.5 最多 99 层、5.0 系 16 层、SAM 单次最多 32 个对象），提前校验避免任务必然失败。
     // 存储引用里的 protocol 可能是历史默认值，以模型当前声明为准，因此只传 providerId/modelId。
     const segmentation = readSegmentationModel(repository, { providerId: project.segmentationModel.providerId, modelId: project.segmentationModel.modelId });
-    const maxLayerElements = SEGMENTATION_PROTOCOL_CAPABILITIES[segmentation.protocol].maxElements;
+    const maxLayerElements = layerExportElementLimit(segmentation.protocol, segmentation.modelId);
     if (body.elements.length > maxLayerElements) throw new ApiError(400, "VALIDATION_ERROR", `当前分割模型单次最多支持 ${maxLayerElements} 个图层元素，请减少元素后重试`);
     // auto 元素的英文分割提示由服务端从识别方案补齐：客户端只传 id/name/source/bbox，
     // promptEn 属于识别产物而非用户输入，避免客户端伪造或携带过期方案的数据。

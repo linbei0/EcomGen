@@ -1,4 +1,4 @@
-import { DEFAULT_MAX_LAYER_EXPORT_ELEMENTS, SEGMENTATION_PROTOCOL_CAPABILITIES, isSegmentationProtocol, supportsTransparentBackground, type SegmentationProtocol } from "@ecomgen/contracts";
+import { DEFAULT_MAX_LAYER_EXPORT_ELEMENTS, SEGMENTATION_PROTOCOL_CAPABILITIES, isSegmentationProtocol, layerExportElementLimit, supportsTransparentBackground, type SegmentationProtocol } from "@ecomgen/contracts";
 
 /** 模型选择下拉的最小结构；ProviderConfig（schema.d.ts）与其结构兼容。 */
 export interface ModelOptionSource {
@@ -75,8 +75,9 @@ export function segmentationModelOptions(providers: ModelOptionSource[]): Segmen
 
 /** 当前分割模型允许的单次分层元素上限；未选择模型时按最大默认值放宽，最终由导出接口按协议校验。 */
 export function layerElementLimit(options: SegmentationModelOption[], key: string): number {
-  const protocol = options.find((option) => option.value === key)?.protocol;
-  return protocol ? SEGMENTATION_PROTOCOL_CAPABILITIES[protocol].maxElements : DEFAULT_MAX_LAYER_EXPORT_ELEMENTS;
+  const option = options.find((option) => option.value === key);
+  // 上限随模型代际变化（Seedream 5.5 为 99 层、5.0 系为 16）：与 api 校验同走 contracts 的判定。
+  return option ? layerExportElementLimit(option.protocol, option.modelId) : DEFAULT_MAX_LAYER_EXPORT_ELEMENTS;
 }
 
 /** 解析 `${providerId}::${modelId}` 约定值；缺段时返回空串，由调用方按无效值处理。 */

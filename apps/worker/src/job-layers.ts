@@ -123,8 +123,10 @@ export async function executeLayerExport(ctx: WorkerContext, job: JobRecord, sig
     let inpaintedBackground: Buffer | undefined;
     if (protocol === "seedream_layerize") {
       // 一次调用拆分全部元素：手动框选换算为 0-1000 bbox 标签，自动元素用语义名称。
+      // max_images（含底图）= 元素数 + 1：5.5 据此规划拆分粒度并预扣额度，避免按官方默认 30 层过度拆分；
+      // 适配器只对 5.5 家族下发该字段，5.0 自动忽略。
       const layerizer = new SeedreamLayerizeProvider({ baseUrl: provider.baseUrl, apiKey }, { modelId: segmentationModelId });
-      const result = await layerizer.layerize({ imageUrl, prompt: seedreamLayerizePrompt(elements), quality: "auto", signal });
+      const result = await layerizer.layerize({ imageUrl, prompt: seedreamLayerizePrompt(elements), quality: "auto", maxImages: elements.length + 1, signal });
       throwIfCancelled(job);
       if (result.base) inpaintedBackground = await decodeRgba(result.base.data, width, height);
       for (const layer of result.layers) {

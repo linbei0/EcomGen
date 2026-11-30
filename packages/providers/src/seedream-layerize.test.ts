@@ -94,6 +94,30 @@ describe("Seedream layerize (火山方舟同步 images/generations)", () => {
     expect(submitted?.model).toBe("doubao-custom-layerize");
   });
 
+  it("max_images 仅对 5.5 家族下发并夹紧进官方区间，5.0 保持旧请求形状", async () => {
+    // 5.5：元素数 + 1（含底图）映射 layer_decomposition_options.max_images，越界值收敛而不是发出会被拒的请求。
+    const requests: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_input: URL, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return jsonResponse({ data: [{ url: dataUri("FFFF"), z_index: 1, name: "l" }] });
+    }));
+    const seedream55 = new SeedreamLayerizeProvider({ baseUrl: "https://ark.example/api/v3", apiKey: "ark-key" }, { modelId: "doubao-seedream-5-5-261028" });
+    await seedream55.layerize({ imageUrl: dataUri("DDDD"), maxImages: 3 });
+    await seedream55.layerize({ imageUrl: dataUri("DDDD"), maxImages: 1 });
+    await seedream55.layerize({ imageUrl: dataUri("DDDD"), maxImages: 250 });
+    await seedream55.layerize({ imageUrl: dataUri("DDDD") });
+    expect(requests[0]).toMatchObject({ layer_decomposition_options: { max_images: 3 } });
+    expect(requests[1]).toMatchObject({ layer_decomposition_options: { max_images: 2 } });
+    expect(requests[2]).toMatchObject({ layer_decomposition_options: { max_images: 100 } });
+    expect(requests[3]).not.toHaveProperty("layer_decomposition_options");
+
+    // 5.0 默认模型：调用方传了 max_images 也不下发——未知字段对 5.0 的行为没有承诺。
+    const legacy = new SeedreamLayerizeProvider({ baseUrl: "https://ark.example/api/v3", apiKey: "ark-key" });
+    await legacy.layerize({ imageUrl: dataUri("DDDD"), maxImages: 3 });
+    expect(requests[3 + 1]).not.toHaveProperty("layer_decomposition_options");
+    expect(requests[3 + 1]).toMatchObject({ model: DEFAULT_SEEDREAM_LAYERIZE_MODEL });
+  });
+
   it("probe 在校验拒绝时通过且不产生费用", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ error: { code: "InvalidParameter", message: "model is required" } }, 400));
     vi.stubGlobal("fetch", fetchMock);
