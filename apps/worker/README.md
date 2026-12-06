@@ -1,55 +1,65 @@
-# Worker 生图执行
+# @ecomgen/worker
 
-Worker 消费 BullMQ 任务。它是“执行器”，不是 Prompt 编译器。
+`@ecomgen/worker` 是 EcomGen 的 BullMQ 后台任务消费者。它的定位是**确定性执行器**：负责检查前置条件、调用 Agent 或外部 Provider、执行本地图像合成与打包、维护任务状态并发布 SSE 失效事件。
 
-## 生图任务流程
+Worker 不负责理解业务模板或拼接业务 Prompt。
 
-`src/worker.ts` 的 `executeGeneration` 按以下顺序执行：
+## 任务模块地图
 
-1. 检查任务取消状态。
-2. 检查分镜存在且属于当前项目。
-3. 检查 Provider、图像模型和已声明的 `openai_images` 或 `gemini` 能力。
-4. 检查 `assetType` 是否能映射到 `ecom-skill` 模板。
-5. 检查像素保护所需的商品真值图片。
-6. 解析分辨率、质量、输出格式、比例和候选序号；这些参数按 `packages/contracts/src/image-model-params.ts` 的模型画像分流，未知模型走最保守请求形状。
-7. 取得最终 Prompt：普通任务原样使用 `promptInstruction`；revision 任务调用 Pi Agent 改写。
-8. 保存 `compiledPrompt`，调用 Provider，保存输出并发布事件。
+入口位于 [`src/worker.ts`](./src/worker.ts)，按 `queueJob.data.kind` 分发到各专项执行模块：
 
-每个图像候选都会生成稳定的 `generationKey`。它同时作为 Provider 的 `Idempotency-Key`、输出数据库的唯一键和本地输出文件名的一部分，因此任务恢复或进程崩溃重跑时不会新增第二份本地输出。图像生成 BullMQ 任务不做自动重试，只能由用户显式重试。
+| 模块 | 处理任务 | 说明 |
+| --- | --- | --- |
+| `job-plan.ts` | `plan` | 选取并压缩视觉素材，调用 Pi Agent 生成分镜规划 |
+| `job-copywrite.ts` | `copywrite` | AI 帮写商品描述、规划指令或跨境 Listing 文案 |
+| `job-generation.ts` | `generate` | 分镜生图、像素保护校验、参数分流与输出落盘 |
+| `job-edit.ts` | `edit_plan`、`edit_generate` | 输出分支的编辑规划、蒙版重绘与画布外扩 |
+| `job-layers.ts` | `layer_plan`、`layer_export` | AI 分层规划、调用分割 Provider 并合成 PNG/ZIP/PSD |
+| `job-export.ts` | `export` | 将审核通过的产物打包为 ZIP 并生成 `manifest.json` |
+| `job-suite-forge.ts` | `suite_forge` | 上传爆款套图，由 Agent 反推为可复用套图模板 |
+| `job-model-cast.ts` | `model_cast` | 按模特身份生成多姿态定妆照与场景图 |
+| `job-patterns.ts` | `pattern_extract`、`pattern_forge`、`pattern_derive`、`pattern_variant`、`pattern_tile_check` | 花型提取、起稿、确定性改色、生成式衍生与本地验缝 |
+| `job-pattern-drafts.ts` | `pattern_draft_generate`、`pattern_draft_edit`、`pattern_draft_cutout`、`pattern_draft_process` | AI 起稿工作台的候选生成、整图/选区改稿、去底与后处理 |
+| `job-print-pack.ts` | `print_pack` | POD 300DPI 规格包与示意图的本地确定性合成 |
 
-Worker 在发起外部图像请求前会写入内部“请求已开始”标记。若进程在 Provider 返回前退出，启动恢复会将任务标记为失败且禁止自动重试，因为此时 Provider 是否已计费无法判定；Provider 已返回任务 ID 的执行仍可通过 `generationKey` 恢复。
+支撑模块包括：`context.ts`（取消信号、状态更新与衍生图工具）、`visual-assets.ts`（素材筛选与角色句柄分配）、`vision-cache.ts`（视觉压缩图缓存）、`image-params.ts`（模型参数门控与格式兜底转码）、`tile-verify.ts` / `repeat-unit.ts` / `print-pack.ts`（花型本地图像算法）。
 
-## Prompt 不变量
+## 生图执行与 Prompt 不变量
+
+`executeGeneration`（[`src/job-generation.ts`](./src/job-generation.ts)）严格执行以下约束：
 
 ```text
-普通生成：compiledPrompt === withGenerationAssetRoles(promptInstruction.trim(), selectedImages)
-revision： compiledPrompt === withGenerationAssetRoles(reviseImagePrompt(promptInstruction, revision), selectedImages)
+普通生成：compiledPrompt === withGenerationAssetRoles(promptInstruction.trim(), generationInputs, handles)
+revision： compiledPrompt === withGenerationAssetRoles(reviseImagePrompt(promptInstruction, revision), generationInputs, handles)
 ```
 
-Worker 不得做以下事情：
+执行流程：
 
-- 把模板名称、模板编号或 `templatePromptContract` 追加到 Prompt；
-- 追加 Campaign Style Lock、平台规则或固定负面词；
-- 根据 `displayName` 猜测图片内容并覆盖 Prompt；
-- 发现旧 Prompt 有问题时静默删除内容。
+1. **状态与归属检查**：校验任务未取消、分镜归属当前项目、Provider 与模型仍可用且具备 `openai_images` 或 `gemini` 能力。
+2. **模板与像素保护检查**：校验 `assetType` 能解析到内置模板、用户模板或套图分镜；若为 `PIXEL_PROTECTED`，必须存在当前项目的 `PRODUCT_TRUTH` 素材。
+3. **参数门控**：依据 `packages/contracts/src/image-model-params.ts` 的模型能力决定实际下发的尺寸、质量与输出格式；渠道未兑现目标格式时，本地用 Sharp 转码兜底以保证落盘格式一致。
+4. **Prompt 校验与角色前置**：拒绝含内部模板标记（`Upstream template`、`Template fields`、`promptContract` 等）的旧 Prompt；若附带参考图，按实际上传顺序前置固定角色说明与短指代（`P1`、`R1`），不向模型暴露真实素材 ID。
+5. **落盘与溯源**：将最终发送的 `compiledPrompt`、实际下发参数快照和文件哈希一并写入数据库，并发布 `output.created` 事件。
 
-Worker 只会基于实际发送的图片顺序追加固定角色说明，并标注每个素材的稳定短指代（`P1`、`R1`，由角色加确定性排序派生）：`PRODUCT_TRUTH` 是商品外观的唯一真值，其他素材只能作为包装、风格或版式参考。规划模型上下文与提示词正文只出现这些指代，真实素材 ID 不会进入任何模型输入；这段说明会写入 `compiledPrompt`，以便审计 Provider 实际收到的内容。
+Worker 严禁：
+- 往 Prompt 中拼接模板名称、模板字段、Campaign Style Lock、平台规则或固定负面词；
+- 依据 `displayName` 改写或覆盖 `promptInstruction`；
+- 静默清洗有问题的旧 Prompt 或掩盖缺失的 `PRODUCT_TRUTH` 输入。
 
-旧数据如果含有 `Upstream template`、`Template fields` 等内部标记，会明确失败并提示重新规划。这样可以避免用户看到的 Prompt 和 Provider 实际收到的 Prompt 不一致。
+## 幂等、恢复与流水线推进
 
-## 资源检查和状态检查
+- **候选级幂等**：每个候选生成稳定 `generationKey`，作为 Provider 的 `Idempotency-Key`、数据库唯一键与输出文件名后缀。重复消费时先查库，已有输出则直接复用。
+- **外部请求计费保护**：调用外部生图接口前先写入 `EXTERNAL_REQUEST_STARTED`；若进程在返回前意外退出，启动恢复会将其标为不可自动重试的 `FAILED`，防止未知计费状态下重复请求。任务结束时，终态写入与清空标记在单条 SQL 更新中原子完成。
+- **启动恢复与就绪信号**：启动时先清理过期编辑参考图，再通过 `recoverInterruptedJobs()` 恢复可安全重试的中断任务；待 BullMQ 连接就绪后打印 `ecomgen worker ready`（Mock E2E 与运维以此作为可接收任务的就绪信号）。
+- **花型成包流水线**：`advancePatternPipeline` 在步骤任务进入 `SUCCEEDED` 后幂等推进下一步，且本身不抛错，避免把已成功任务改判失败。当满印版式遇到验缝未通过（且非构造性无缝的 `MIRROR` 排列）时，流水线显式停靠在 `AWAITING_INPUT` 等待用户裁决。
 
-- 资源检查：确认商品真值图片存在、素材属于当前项目、图片 MIME 类型可读取。
-- 状态检查：确认任务未取消、分镜存在、Provider/模型仍可用，并由 API 的确认状态约束生成入口。
-- 参数检查：确认模板默认尺寸、项目分辨率、画幅比例和候选序号可以组合。
+## 本地开发与验证
 
-这些检查只决定“能否安全执行”，不会替 Agent 生成 Prompt。
-
-## 修改这个包时
+确保本机 Redis 已启动，且根目录 `.env` 中的 `REDIS_URL`、`ECOMGEN_MASTER_KEY`、`ECOMGEN_DATA_DIR`、`ECOMGEN_QUEUE_NAME` 与 API 保持一致：
 
 ```bash
+pnpm dev:worker                    # 监听变更并启动 Worker
 pnpm --filter @ecomgen/worker build
-pnpm test:e2e:mock
+pnpm --filter @ecomgen/worker test
+pnpm test:e2e:mock                 # 修改任务编排、Provider 或导出后必跑
 ```
-
-如果新增 Provider 字段或生成参数，应在 Provider 适配器和领域契约中显式表达，并在 Mock E2E 中断言实际 HTTP 请求。不要通过修改 Worker Prompt 字符串来兼容 Provider 差异。

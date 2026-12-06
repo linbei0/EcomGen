@@ -1,39 +1,44 @@
-# Pi Agent 适配器
+# @ecomgen/agent
 
-这个包是 EcomGen 与 Pi 的唯一规划适配层。它使用 `@earendil-works/pi-agent-core` 和 `@earendil-works/pi-ai`，不调用 Pi CLI。
+`@ecomgen/agent` 是 EcomGen 基于 `@earendil-works/pi-agent-core` 与 `@earendil-works/pi-ai` 的推理适配层，直接通过 SDK 运行，不调用 Pi CLI。
 
-## Agent 的任务
+它的核心职责是把商品事实、素材摘要、电商模板、套图规范与平台约束消化为**可直接交给生图模型的最终 Prompt**，或产出经过契约校验的结构化规划结果。
 
-Pi Agent 接收项目上下文、商品事实、素材摘要、目标市场、默认模式和用户选择的模板 ID，然后完成两件事：
+## 统一运行时与工作流
 
-1. 选择或确认合法的图片类型和变体。
-2. 生成每个分镜的最终生图 Prompt。
+所有工作流通过 [`src/runtime.ts`](./src/runtime.ts) 中的 `createAgent` 统一初始化，具备一致的会话标识与输出约束：
 
-最终 Prompt 必须能直接发送给图像模型，不能等待 Worker 再填充模板、风格锁或安全约束。
+- **确定性 `sessionId`**：由 `workflow`、`promptVersion`（综合 system prompt、工具 schema、输出 schema、模板哈希与模型信息计算）、Provider 与模型 ID 派生，便于上游 Provider 命中前缀缓存。
+- **能力驱动的结构化输出**：通过 `onPayload` 钩子调用 `withStructuredOutput`（[`src/structured-output.ts`](./src/structured-output.ts)），按模型能力注入结构化约束。
+- **思考等级策略**：开启推理能力时，`COPYWRITE` 降级为 `low`（避免强制思考模型拒绝 `off` 参数），其余工作流使用 `medium`；未开启时保持 `off`。
+- **受限流式传输**：[`src/stream.ts`](./src/stream.ts) 统一施加超时与传输重试边界。
 
-## 业务工具
+当前包含的业务模块：
 
-工具定义在 [`src/tools.ts`](./src/tools.ts)：
-
-| 工具 | 作用 | 设计限制 |
+| 模块 | 对应工作流 | 职责 |
 | --- | --- | --- |
-| `read_ecom_template` | 读取一个模板的结构化视觉规范 | 只读；未知模板直接抛错；返回完整 `categoryTips` 品类提示清单，由 Agent 自行挑选最贴合商品品类的条目改写，不由代码代选；不返回“Upstream template”拼接文本 |
-| `read_platform_guidance` | 读取目标市场、商品品类和平台规则 | 只读；未知平台直接抛错；只返回当前选中平台的短规则和品类族提示；不是内部 Prompt 片段 |
-| `research_visual_direction` | 检索近期视觉趋势与版式灵感 | 默认关闭；只调用配置的搜索 API，不打开任意 URL；结果只能作为视觉灵感，不能升级为商品事实 |
+| `planner.ts` | `PLAN`、`EDIT_PLAN`、`PROMPT_REVISION` | 分镜规划、输出编辑规划、带 revision 的 Prompt 改写 |
+| `copywriter.ts` | `COPYWRITE` | 商品描述与规划指令 AI 帮写 |
+| `listing-copywriter.ts` | `COPYWRITE` | 面向跨境平台的花型看图 Listing 文案 |
+| `layer-planner.ts` | `LAYER_PLAN` | 识别画面元素，产出 AI 分层计划 |
+| `suite-forge.ts` | `SUITE_FORGE` | 分析爆款参考套图，反推风格锁、分镜顺序与逐镜 Prompt 模板 |
 
-Pi 不启用文件、Shell、浏览器或任意 URL 抓取。联网仅通过显式配置的 `research_visual_direction` 搜索工具；搜索工具失败会作为工具错误返回给 Agent，由模型决定继续使用已有项目上下文完成规划。
+## 只读业务工具与受控联网
 
-搜索源在设置抽屉中配置，支持 Brave、Tavily 与自托管 SearXNG。密钥仅经 API 加密保存，列表不会回传明文。Worker 按数值从小到大的 `priority` 串行尝试已启用来源，任一成功即停止；当前来源失败才切换下一个。搜索结果不写入商品事实，也不会自动追加到最终 Prompt。
+规划工具定义在 [`src/tools.ts`](./src/tools.ts)。Agent 不具备本地文件读写、Shell 执行、浏览器控制或任意 URL 抓取能力，只能调用以下受控工具：
 
-## 联网研究与失败处理
+| 工具 | 作用 | 边界与约束 |
+| --- | --- | --- |
+| `read_ecom_template` | 按模板 ID 批量读取结构化模板规范 | 只读；未知模板或变体直接抛错；返回完整 `categoryTips` 由模型按品类筛选改写 |
+| `read_platform_guidance` | 读取目标市场、文案/Prompt 语种、商品品类与平台规则 | 只读；只返回当前选中平台的短规则，不把全量平台规则塞入 system prompt |
+| `read_ecom_suite` | 按套图 ID 批量读取套图风格锁与逐镜模板 | 仅在传入套图目录时启用；模型需将占位符替换为商品专属自然语言 |
+| `research_visual_direction` | 检索近期电商视觉趋势、构图、光线与平台版式 | 默认关闭；仅在开启联网且配置有效搜索源时启用；最多返回 5 条摘要，不打开网页、不下载图片 |
 
-搜索只允许覆盖近期电商视觉趋势、构图、镜头、光线、材质表现和目标平台版式；不搜索或采信价格、规格、认证、功效、排名、发货承诺等商品事实。工具单次请求最多返回 5 条标题、URL 和摘要，Agent 只能把其中的视觉语言转化为 Prompt，不能输出来源或引用内容。
+联网搜索源在全局设置中维护，支持 **Brave**、**Tavily** 与自部署 **SearXNG**。Worker 按 `priority` 从小到大串行尝试，任一成功即停止；全部失败时作为工具错误返回给 Agent，模型可继续基于项目上下文完成规划，不伪造搜索结果。所有外部搜索结果均视为不可信内容，仅作视觉方向参考，严禁升级为商品事实（价格、规格、认证、功效等）。
 
-搜索工具抛错不会单独中止当次 Pi Agent 规划运行；Pi 会收到工具错误并继续后续推理或工具调用，最终可以基于项目上下文完成不联网规划。只有推理模型请求失败、没有可解析的助手输出或规划结果不符合契约时，规划任务才会失败并交给 BullMQ 重试。搜索失败不代表自动重试搜索请求本身，也不会伪造搜索成功结果。
+## 分镜输出与校验
 
-## 输出要求
-
-规划输出保留 `promptInstruction` 字段，以兼容现有 API 和数据库，但字段含义已经固定为最终 Prompt：
+规划产出的每条分镜均以 `promptInstruction` 承载**最终生图 Prompt**，而非等待下游拼接的模板片段：
 
 ```json
 {
@@ -48,36 +53,22 @@ Pi 不启用文件、Shell、浏览器或任意 URL 抓取。联网仅通过显�
 }
 ```
 
-## ShotRole 语义与去重
+校验器对规划结果施加以下硬约束（不通过时回传错误信息让模型修复一轮，仍失败则显式报错）：
 
-每个分镜必须声明恰好一个 `shotRole`，描述它的转化任务：`HERO`（首图截流）、`PAIN_POINT`（痛点可视化）、`COMPARISON`（对比）、`SCENE`（使用场景）、`DETAIL`（细节特写）、`TRUST`（信任背书）、`VARIANT`（规格变体）、`CTA`（行动引导）。角色沿转化叙事分配，禁止堆叠重复任务。
-
-去重规则：两个分镜共享同一 `shotRole` 时必须使用不同模板；同一 `assetType` 的分镜不得共享同一 `shotRole`，即 `shotRole × assetType` 组合必须唯一。违反时校验失败并回传模型修复一轮。
-
-校验器会拒绝：
-
-- 空 Prompt；
-- 未知模板或未声明的模板变体；
-- 手动模式下漏项、增项或替换图片类型；
-- 非法 `shotRole` 或重复的 `shotRole × assetType` 组合；
-- 重复或泛化的显示名称；
-- `Upstream template`、`Template fields`、`promptContract` 等内部模板元数据。
+- `promptInstruction` 不能为空，且禁止泄漏 `Upstream template`、`Template fields`、`promptContract` 等内部模板标记；
+- 模板 ID 与变体必须存在于目录中；手动模式下禁止擅自增删或替换用户选中的图型；
+- 每条分镜必须声明合法 `shotRole`（`HERO` / `PAIN_POINT` / `COMPARISON` / `SCENE` / `DETAIL` / `TRUST` / `VARIANT` / `CTA`），且同一套分镜中 `shotRole × assetType` 组合必须唯一；
+- `displayName` 不得重复或过于泛化。
 
 ## Prompt 改写
 
-用户点击重新生成并填写 revision 时，Worker 调用 `reviseImagePrompt`。该函数仍使用推理模型，但不读取文件或模板工具；它以现有最终 Prompt 为基础，返回新的完整最终 Prompt。
+用户在已有分镜上填写 revision 重新生成时，Worker 调用 `reviseImagePrompt`。该函数基于现有 `promptInstruction` 与修改意见直接输出新的完整纯文本 Prompt（不返回 Markdown、JSON 或解释），除非用户明确要求，否则保留原有商品事实、像素保护与负面约束；调用失败时直接抛错，不以旧 Prompt 冒充成功。
 
-改写函数必须：
-
-- 保留商品事实、像素保护和负面约束，除非用户明确要求改变；
-- 返回纯文本，不返回 Markdown、JSON 或解释；
-- 失败时抛出错误，让任务进入 `FAILED`，不能使用旧 Prompt 冒充成功。
-
-## 修改这个包时
+## 开发与测试
 
 ```bash
 pnpm --filter @ecomgen/agent build
-pnpm --filter @ecomgen/agent test -- --run
+pnpm --filter @ecomgen/agent test
 ```
 
-新增工具时，优先把业务规则做成结构化返回值，并为未知 ID、未知平台和最终 Prompt 泄漏内部元数据增加测试。不要把模板 JSON 全量复制进 Agent 的用户消息，也不要在 Worker 中补回 Prompt 拼接逻辑。
+新增工具时，优先返回结构化字段并为未知 ID、未知平台与内部元数据泄漏补充单元测试；不要将模板 JSON 全量塞入用户消息，也不要在 Worker 侧补回 Prompt 拼接逻辑。
