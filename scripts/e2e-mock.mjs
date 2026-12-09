@@ -51,7 +51,7 @@ const forgeSuite = () => ({
   })),
   provenance: { sourceKind: "viral-reference-set", sourceImageCount: 2, detached: true, notes: "e2e-mock" }
 });
-const observed = { planningPrompt: "", copywritingPrompt: "", listingPrompt: "", imagePrompt: "", layerPlanPrompt: "", suiteForgePrompt: "", samRequests: [], groundedRequests: [], layerizeRequests: [], giteeRequests: [] };
+const observed = { planningPrompt: "", copywritingPrompt: "", listingPrompt: "", imagePrompt: "", layerPlanPrompt: "", suiteForgePrompt: "", samRequests: [], groundedRequests: [], layerizeRequests: [], giteeRequests: [], geminiImageRequests: [], geminiLayerizeRequests: [] };
 // 取消场景：带 marker 的生图请求永不响应，用来验证取消是否真正断开在途 HTTP 而不是等超时。
 const hangingImagePromptMarker = "e2e-hang-forever";
 const cancellation = { hangingRequests: 0, abortedBeforeResponse: 0 };
@@ -217,6 +217,37 @@ try {
       const counts = gzipSync(Buffer.from("01", "ascii")).toString("base64");
       response.writeHead(200, { "content-type": "application/json" });
       response.end(JSON.stringify({ num_segments: 1, segments: [{ id: 1, label: fields.prompt.toString("utf8"), confidence: 0.95, bbox: [0, 0, 1, 1], mask: { encoding: "rle", size: [1, 1], counts } }] }));
+      return;
+    }
+    // Gemini 原生 generateContent：NB3 单图生图/编辑与多图图层分解共用端点，按 responseModalities 分流。
+    const geminiGenerate = /^\/v1beta\/models\/([^:]+):generateContent$/.exec(request.url ?? "");
+    if (geminiGenerate) {
+      const geminiBody = JSON.parse(body.toString("utf8") || "{}");
+      const modalities = geminiBody.generationConfig?.responseModalities ?? [];
+      const record = { model: decodeURIComponent(geminiGenerate[1]), body: geminiBody };
+      if (modalities.includes("TEXT")) {
+        // 图层分解：thought/toolCall part 必须被适配器跳过，只留 base + 前景层（z-order）。
+        observed.geminiLayerizeRequests.push(record);
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ candidates: [{ content: { parts: [
+          { thought: true, inlineData: { mimeType: "image/png", data: solidPng(9, 9, 9).toString("base64") } },
+          { inlineData: { mimeType: "image/png", data: solidPng(24, 32, 40).toString("base64") } },
+          { toolCall: { toolType: "MEDIA_PROCESSING" } },
+          { inlineData: { mimeType: "image/png", data: solidPng(255, 255, 255).toString("base64") } }
+        ] } }] }));
+        return;
+      }
+      observed.geminiImageRequests.push(record);
+      const transparent = geminiBody.generationConfig?.imageConfig?.background === "transparent";
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ candidates: [{ content: { parts: [
+        { inlineData: { mimeType: "image/png", data: (transparent ? solidPng(255, 255, 255, 0) : solidPng(26, 58, 46)).toString("base64") } }
+      ] } }] }));
+      return;
+    }
+    if (request.url === "/v1beta/models") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ models: [{ name: "models/gemini-nano-banana-3" }, { name: "models/gemini-nano-banana-3-layerize" }] }));
       return;
     }
     response.writeHead(404).end();
@@ -885,7 +916,56 @@ try {
   // 取消不是瞬时错误：重发一次就是再付一次费，因此上游只允许收到一次请求。
   assert.equal(cancellation.hangingRequests, 1);
   assert.equal((await requestJson(`${base}/projects/${cancelProject.id}/outputs`, "GET")).length, 0);
-  console.log("Mock E2E passed: plan -> confirm -> generate -> export -> custom template MANUAL plan & generate -> suite forge -> model cast & select -> pattern extract (segment + generate) /forge/upload/derive & print pack (centered + tile + mockup) & listing & packaging pipeline (full chain + seam-risk stop & resolution) -> cancel aborts in-flight generation");
+  // ===== Gemini Nano Banana 3 链路：provider 集成 + 原生透明底 + gemini_layerize 图层分解 =====
+  const geminiProvider = await requestJson(`${base}/providers`, "POST", {
+    name: "Mock Gemini provider", baseUrl: `http://127.0.0.1:${mockPort}/v1beta`, reasoningProtocol: "openai", apiKey: "mock-key",
+    models: [
+      { id: "gemini-nano-banana-3", supportsVision: true, supportsThinking: true, supportsTools: false, supportsStructuredOutput: false, imageApiKind: "gemini" },
+      { id: "gemini-nano-banana-3-layerize", supportsVision: false, supportsThinking: false, supportsTools: false, supportsStructuredOutput: false, imageApiKind: null, segmentationProtocol: "gemini_layerize" }
+    ]
+  });
+  const geminiImageProbe = await requestJson(`${base}/providers/${geminiProvider.id}/test`, "POST", { modelId: "gemini-nano-banana-3", kind: "image" });
+  assert.equal(geminiImageProbe.modelAvailable, true);
+  const geminiSegProbe = await requestJson(`${base}/providers/${geminiProvider.id}/test`, "POST", { modelId: "gemini-nano-banana-3-layerize", kind: "segmentation" });
+  assert.equal(geminiSegProbe.ok, true);
+  // 模型发现：OpenAI 方言无 data 数组 → 回退 Gemini 原生 {models:[{name}]}，剥 models/ 前缀。
+  const geminiDiscovered = await requestJson(`${base}/providers/discover-models`, "POST", { baseUrl: `http://127.0.0.1:${mockPort}/v1beta`, apiKey: "mock-key" });
+  assert.ok(geminiDiscovered.models.includes("gemini-nano-banana-3"));
+  // 原生透明底：NB3 走参数级 background（门控按能力放行 gemini kind），产物必须真带 alpha。
+  const geminiTransparentForm = new FormData();
+  geminiTransparentForm.append("mode", "GENERATE");
+  geminiTransparentForm.append("providerId", geminiProvider.id);
+  geminiTransparentForm.append("modelId", "gemini-nano-banana-3");
+  geminiTransparentForm.append("background", "TRANSPARENT");
+  geminiTransparentForm.append("name", "NB3 透明花型");
+  geminiTransparentForm.append("file", new Blob([patternSourcePng()], { type: "image/png" }), "cup.png");
+  const geminiTransparentResponse = await fetch(`${base}/patterns/extract-jobs`, { method: "POST", body: geminiTransparentForm });
+  const geminiTransparentText = await geminiTransparentResponse.text();
+  assert.equal(geminiTransparentResponse.status, 202, geminiTransparentText);
+  const geminiTransparentJob = JSON.parse(geminiTransparentText);
+  const geminiTransparentDone = await waitJob(base, geminiTransparentJob.id);
+  assert.equal(geminiTransparentDone.status, "SUCCEEDED");
+  const transparentRequest = observed.geminiImageRequests.find((r) => r.body.generationConfig?.imageConfig?.background === "transparent");
+  assert.ok(transparentRequest, "NB3 透明底必须下发 imageConfig.background");
+  assert.equal(transparentRequest.body.generationConfig.responseModalities.includes("TEXT"), false);
+  // gemini_layerize 图层分解：复用主项目 outputs[0]+layerPlan，单次提交拆全部元素，底图作背景层。
+  await requestJson(`${base}/projects/${project.id}`, "PATCH", { segmentationModel: { providerId: geminiProvider.id, modelId: "gemini-nano-banana-3-layerize", protocol: "gemini_layerize" } });
+  const geminiExport = await requestJson(`${base}/outputs/${outputs[0].id}/layer-exports`, "POST", { planId: layerPlan.id, elements: [{ id: "el-1", name: "保温杯瓶身", source: "auto" }] });
+  const geminiExportJob = await waitJob(base, geminiExport.job.id);
+  assert.equal(geminiExportJob.status, "SUCCEEDED");
+  const geminiResult = await requestJson(`${base}/outputs/${outputs[0].id}/layer-exports`, "GET");
+  assert.deepEqual(geminiResult.layerFiles.map((f) => f.kind), ["background", "element", "composite"]);
+  assert.equal(observed.geminiLayerizeRequests.length, 1);
+  const layerizeBody = observed.geminiLayerizeRequests[0].body;
+  assert.match(layerizeBody.contents[0].parts[1].text, /Decompose this image/);
+  assert.match(layerizeBody.contents[0].parts[1].text, /thermos bottle body/);
+  assert.deepEqual(layerizeBody.generationConfig.responseModalities, ["TEXT", "IMAGE"]);
+  assert.equal(layerizeBody.generationConfig.thinkingConfig.thinkingLevel, "high");
+  // 图层分解必须省略 background（auto）：transparent 会把补绘底图也变透明。
+  assert.equal(layerizeBody.generationConfig.imageConfig.background, undefined);
+  const geminiPsd = readPsd(Buffer.from(await (await fetch(`${base}${geminiResult.psdDownloadUrl}`)).arrayBuffer()), { skipLayerImageData: true, skipCompositeImageData: true });
+  assert.deepEqual(geminiPsd.children.map((l) => l.name), ["背景", "01 保温杯瓶身"]);
+  console.log("Mock E2E passed: plan -> confirm -> generate -> export -> custom template MANUAL plan & generate -> suite forge -> model cast & select -> pattern extract (segment + generate) /forge/upload/derive & print pack (centered + tile + mockup) & listing & packaging pipeline (full chain + seam-risk stop & resolution) -> cancel aborts in-flight generation -> Gemini NB3 (probe/discover + native transparent + gemini_layerize)");
 } finally {
   await Promise.all(children.map(stop));
   if (mock) await new Promise((resolveClose) => mock.close(resolveClose));
@@ -894,9 +974,9 @@ try {
 
 function start(script, env) { const child = spawn(process.execPath, [script], { cwd: root, env, stdio: "pipe" }); child.stderr.on("data", (data) => process.stderr.write(`[${script}] ${data}`)); child.stdout.on("data", (data) => { if (data.toString("utf8").includes(WORKER_READY_LINE)) workerReady = true; }); return child; }
 function pngChunk(type, data) { const length = Buffer.alloc(4); length.writeUInt32BE(data.length); const typeBuffer = Buffer.from(type, "ascii"); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])) >>> 0); return Buffer.concat([length, typeBuffer, data, crc]); }
-function solidPng(red, green, blue) {
+function solidPng(red, green, blue, alpha = 255) {
   const header = Buffer.alloc(13); header.writeUInt32BE(1, 0); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;
-  const raw = Buffer.from([0, red, green, blue, 255]);
+  const raw = Buffer.from([0, red, green, blue, alpha]);
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), pngChunk("IHDR", header), pngChunk("IDAT", deflateSync(raw)), pngChunk("IEND", Buffer.alloc(0))]);
 }
 // 提取链路的源图：3×3 双色图（sharp trim 的下限就是 3×3），边框与中心异色保证抠像裁边后仍有产物

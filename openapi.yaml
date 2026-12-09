@@ -2521,6 +2521,7 @@ components:
         - 1K
         - 2K
         - 4K
+        - 8K
     ImageAspectRatio:
       type: string
       enum:
@@ -2736,6 +2737,7 @@ components:
             - grounded_sam
             - seedream_layerize
             - gitee_sam3
+            - gemini_layerize
     ModelDefinition:
       type: object
       allOf:
@@ -2779,6 +2781,7 @@ components:
                 - grounded_sam
                 - seedream_layerize
                 - gitee_sam3
+                - gemini_layerize
     Asset:
       type: object
       required:
@@ -4034,13 +4037,14 @@ components:
               type: string
             - type: "null"
         segmentationProtocol:
-          description: Segmentation API protocol declared for this model (fal.ai SAM 3, self-hosted Grounded-SAM, Volcengine Seedream layer decomposition, or Gitee AI SAM 3 pipeline); mutually exclusive with imageApiKind.
+          description: Segmentation API protocol declared for this model (fal.ai SAM 3, self-hosted Grounded-SAM, Volcengine Seedream layer decomposition, Gemini layer decomposition (Nano Banana 3), or Gitee AI SAM 3 pipeline); mutually exclusive with imageApiKind.
           type: string
           enum:
             - fal
             - grounded_sam
             - seedream_layerize
             - gitee_sam3
+            - gemini_layerize
     ModelRef:
       type: object
       required:
@@ -4528,6 +4532,7 @@ components:
             - grounded_sam
             - seedream_layerize
             - gitee_sam3
+            - gemini_layerize
     Storyboard:
       type: object
       required:

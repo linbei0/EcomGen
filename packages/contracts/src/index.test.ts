@@ -79,20 +79,20 @@ describe("contracts", () => {
   /**
    * 透明底能力判定是 Provider 协议边界：判错的方向有两个，一个会发出被拒的请求（浪费一次付费调用），
    * 一个会让本可直印的透明花型退回白底。所以两侧都钉住——尤其是快照 ID 必须跟随家族判定，
-   * 以及"提示词驱动"家族（Gemini / seedream 4.x-5.0 / qwen-3.0）必须留在拒绝侧：它们能画出
+   * 以及"提示词驱动"家族（Gemini NB2.1 及更早 / seedream 4.x-5.0 / qwen-3.0）必须留在拒绝侧：它们能画出
    * 看起来透明的棋盘格，但那不是 alpha 通道，按支持处理等于让用户拿到一张印出来带底纹的图。
-   * seedream 5.5 起官方提供参数级 `background: "transparent"`（文/图生图均支持），进入支持侧。
+   * seedream 5.5 与 Gemini NB3 起官方提供参数级 `background: "transparent"`，进入支持侧。
    */
   it("judges transparent-background support per model family, refusing the prompt-only families", () => {
     // gpt-image-2 于 2026-08-20 开放透明底预览（官方 changelog 与 Cookbook 均以 background: "transparent" 为例），
     // 快照 ID 与未版本化的滚动别名一视同仁。
-    const supported = ["gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-1.5-2025-12-16", "gpt-image-2", "gpt-image-2-2026-04-21", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", " GPT-Image-1.5 ", "doubao-seedream-5-5-261028", "dola-seedream-5-5-261028"];
+    const supported = ["gpt-image-1", "gpt-image-1-mini", "gpt-image-1.5", "gpt-image-1.5-2025-12-16", "gpt-image-2", "gpt-image-2-2026-04-21", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", " GPT-Image-1.5 ", "doubao-seedream-5-5-261028", "dola-seedream-5-5-261028", "gemini-nano-banana-3", "gemini-nano-banana-3-preview"];
     for (const modelId of supported) expect(supportsTransparentBackground(modelId)).toBe(true);
 
-    // 后三类只能在提示词里求透明，拿不到参数级保证：gemini 全系输出无 alpha，seedream 4.x 只给 jpeg，
+    // 后三类只能在提示词里求透明，拿不到参数级保证：gemini NB2.1/2.5/3-pro 输出无 alpha（NB3 已入支持侧），seedream 4.x 只给 jpeg，
     // qwen-image-3.0 接受该字段却不生效（字段被路由丢弃，仍返回无 alpha 的 PNG）。
-    // 5-0 家族靠精确家族列举与前缀边界挡在门外：seedream-5-5 不得吞掉 5-0。
-    const unsupported = ["gemini-2.5-flash-image", "gemini-3-pro-image", "doubao-seedream-4-0-250828", "doubao-seedream-4-5", "doubao-seedream-5-0-pro-260628", "dola-seedream-5-0-flash-260915", "qwen-image-3.0", "gpt-image-2-all", "gpt-image-2-vip", "dall-e-3", "flux-1.1-pro", "gpt-image-10", ""];
+    // 5-0 家族靠精确家族列举与前缀边界挡在门外：seedream-5-5 不得吞掉 5-0；NB3 不得吞掉 NB2.1。
+    const unsupported = ["gemini-2.5-flash-image", "gemini-3-pro-image", "gemini-nano-banana-2.1", "doubao-seedream-4-0-250828", "doubao-seedream-4-5", "doubao-seedream-5-0-pro-260628", "dola-seedream-5-0-flash-260915", "qwen-image-3.0", "gpt-image-2-all", "gpt-image-2-vip", "dall-e-3", "flux-1.1-pro", "gpt-image-10", ""];
     for (const modelId of unsupported) expect(supportsTransparentBackground(modelId)).toBe(false);
   });
 });
@@ -110,5 +110,7 @@ describe("图层拆分元素上限（layerExportElementLimit）", () => {
     expect(layerExportElementLimit("fal", "doubao-seedream-5-5-261028")).toBe(32);
     expect(layerExportElementLimit("grounded_sam", "any-model")).toBe(32);
     expect(layerExportElementLimit("gitee_sam3", "any-model")).toBe(32);
+    // NB3 一次返 3-6 张（含 1 底图）→ 5 个前景元素；纯 prompt 无框，走注册表上限。
+    expect(layerExportElementLimit("gemini_layerize", "gemini-nano-banana-3")).toBe(5);
   });
 });

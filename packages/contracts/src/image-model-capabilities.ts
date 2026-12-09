@@ -19,20 +19,23 @@
  * | --- | --- |
  * | GPT Image（下表） | `background: "transparent"` + `output_format` 取 png/webp |
  * | Seedream 5.5（方舟/BytePlus） | 同名字段 `background: "transparent"` + `output_format: "png"`；文生图与图生图均支持，输入图无需带 alpha |
+ * | Gemini Nano Banana 3 | generateContent 的 `imageConfig.background: "transparent"`，自动出 RGBA PNG（不发 output_format/mimeType，v1beta 无该字段） |
  * | qwen-image-2.1 | 同名字段 `background`（hosted 路由）；开源权重侧是提示词驱动 |
  * | Recraft | `/images/removeBackground` 独立端点，或原生 SVG |
  * | Ideogram 3 | `/ideogram-v3/generate-transparent` 独立端点 |
  *
- * 本仓库只接 OpenAI-compatible 的 images 接口，所以这里只登记走 `background` 字段的家族。
+ * 登记走 `background` 字段（OpenAI images 或 Gemini imageConfig）的家族；判定与协议无关，
+ * 由各适配器把该字段翻译成上游形状。
  * 曾被考虑的排除项（改这里之前先看这段，别凭文档推断）：
- * - Gemini / Nano Banana 全系：输出没有 alpha 通道，提示词写 transparent 只会得到一块画出来的
+ * - Gemini / Nano Banana：NB3（`gemini-nano-banana-3`）起支持参数级透明，已入上表；
+ *   NB2.1 / 2.5 / 3-pro 仍无 alpha 通道，提示词写 transparent 只会得到一块画出来的
  *   棋盘格或纯色底；要真透明得渲染白底与黑底两版再做差分抠像，属于另一条链路。
  * - seedream 4.0/4.5：输出只给 jpeg，装不下 alpha；seedream 5.0 只有提示词驱动，不保证
  *   （5.5 起升级为参数级透明，已入上表；家族登记只认 5-5，5-0 不得被前缀误吞）。
  * - qwen-image-3.0 / mai-image-2.5：实测返回无 alpha 的 PNG，且接受非法字段不报错（字段被路由丢弃）。
  * - `gpt-image-2-all` / `gpt-image-2-vip` 这类网关变体：没有该字段，发了会被静默忽略。
  */
-const TRANSPARENT_BACKGROUND_FAMILIES = ["gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5", "doubao-seedream-5-5", "dola-seedream-5-5"] as const;
+const TRANSPARENT_BACKGROUND_FAMILIES = ["gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5", "doubao-seedream-5-5", "dola-seedream-5-5", "gemini-nano-banana-3"] as const;
 
 /**
  * 名字落在上面某个家族里、实际却没有 `background` 字段的网关别名。

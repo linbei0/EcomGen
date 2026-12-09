@@ -42,6 +42,8 @@ const SEEDREAM_40_RECOMMENDED: Record<ImageResolution, Partial<Record<SeedreamAs
   "1K": { "1:1": "1024x1024", "4:3": "1152x864", "3:4": "864x1152", "3:2": "1248x832", "2:3": "832x1248", "16:9": "1280x720", "9:16": "720x1280", "21:9": "1512x648" },
   "2K": { "1:1": "2048x2048", "4:3": "2304x1728", "3:4": "1728x2304", "3:2": "2496x1664", "2:3": "1664x2496", "16:9": "2848x1600", "9:16": "1600x2848", "21:9": "3136x1344" },
   "4K": { "1:1": "4096x4096", "4:3": "4704x3520", "3:4": "3520x4704", "3:2": "4992x3328", "2:3": "3328x4992", "16:9": "5504x3040", "9:16": "3040x5504", "21:9": "6240x2656" },
+  // 8K 仅 Gemini NB3 消费；Seedream 无此档，空表占位满足 Record 穷举，clampSeedreamTier 不会返回它。
+  "8K": {},
 };
 
 // 4.5 官方推荐列表的 16:9 / 21:9 与 4.0 不同（2560x1440 / 3024x1296）；4K 行沿用 4.0 表
@@ -58,6 +60,7 @@ const SEEDREAM_55_RECOMMENDED: Record<ImageResolution, Partial<Record<SeedreamAs
   "1K": { "1:1": "1024x1024", "4:3": "1152x864", "3:4": "864x1152", "3:2": "1248x832", "2:3": "832x1248", "16:9": "1424x800", "9:16": "800x1424", "21:9": "1568x672" },
   "2K": { "1:1": "2048x2048", "4:3": "2368x1776", "3:4": "1776x2368", "3:2": "2496x1664", "2:3": "1664x2496", "16:9": "2816x1584", "9:16": "1584x2816", "21:9": "3136x1344" },
   "4K": {},
+  "8K": {},
 };
 
 /** Seedream 5.5 家族（含 dola- 前缀与网关变体）；99 层拆分等代际能力跟随该判定，见 segmentation 的 layerExportElementLimit。 */
@@ -84,7 +87,7 @@ const SEEDREAM_PROFILES: Array<{ pattern: RegExp; profile: SeedreamProfile }> = 
       maxTotalPixels: 4_624_220,
       tiers: ["1K", "2K"],
       supportsOutputFormat: true,
-      recommended: { "1K": SEEDREAM_40_RECOMMENDED["1K"], "2K": SEEDREAM_40_RECOMMENDED["2K"], "4K": {} },
+      recommended: { "1K": SEEDREAM_40_RECOMMENDED["1K"], "2K": SEEDREAM_40_RECOMMENDED["2K"], "4K": {}, "8K": {} },
     },
   },
   {
@@ -111,7 +114,8 @@ const SEEDREAM_PROFILES: Array<{ pattern: RegExp; profile: SeedreamProfile }> = 
   },
 ];
 
-const SEEDREAM_TIER_PIXELS: Record<ImageResolution, number> = { "1K": 1024 * 1024, "2K": 2048 * 2048, "4K": 4096 * 4096 };
+// 8K 占位取 Seedream 自身上限：该家族无 8K 档，clampSeedreamTier 不会落到此键。
+const SEEDREAM_TIER_PIXELS: Record<ImageResolution, number> = { "1K": 1024 * 1024, "2K": 2048 * 2048, "4K": 4096 * 4096, "8K": 4096 * 4096 };
 /** 推荐表与现算值都以 16px 对齐：与官方推荐值的步长一致，也让现算结果稳定可复现。 */
 const SEEDREAM_PIXEL_STEP = 16;
 
@@ -145,7 +149,8 @@ function gptImageMajorVersion(modelId: string): number {
  * 各档位锚点（兼夹紧上限）由此取值：2K 对齐稳定边界 2560x1440，整档不越过实验性边界；
  * 4K 对齐官方上限 3840x2160；单边一律 ≤ 3840。预算不取 4096²。
  */
-const GPT_IMAGE_TIER_PIXELS: Record<ImageResolution, number> = { "1K": 1024 * 1024, "2K": 2560 * 1440, "4K": 3840 * 2160 };
+// gpt-image 无 8K 档（官方上限 3840x2160）：8K 占位沿用 4K 锚点，越级请求收敛到官方上限而非硬发被拒值。
+const GPT_IMAGE_TIER_PIXELS: Record<ImageResolution, number> = { "1K": 1024 * 1024, "2K": 2560 * 1440, "4K": 3840 * 2160, "8K": 3840 * 2160 };
 const GPT_IMAGE_MAX_SIDE_PIXELS = 3840;
 
 /** 该模型的 size 字段接受档位化的显式像素（Seedream 全家 / gpt-image-2+）。 */
@@ -276,21 +281,40 @@ export interface OpenAiImageParamSupport {
   outputFormat: boolean;
 }
 
-/** imageSize 只有 Gemini 3 生图模型真正消费（见 providers 的 gemini 适配器）。 */
-const GEMINI_3_IMAGE_MODEL = /^gemini-3(?:\.\d+)?/i;
+/**
+ * Gemini 生图模型的分辨率档位单一真相源：providers 适配器（决定 imageSize 是否下发）与
+ * web 选择器（imageParamSupportFor）同源消费，避免两处正则口径漂移。
+ *
+ * 命名陷阱：Nano Banana 系 ID 是 `gemini-nano-banana-*`，不匹配 /^gemini-3/，必须单独登记。
+ * NB3 新增 8K；NB2.1 与 gemini-3.x（pro/flash/flash-lite）为 1K/2K/4K；2.5 及未知模型只有默认 1K。
+ * 家族名后要求紧跟 `-`/`.`/结束，避免前缀误吞别的模型名。
+ */
+const GEMINI_NANO_BANANA_3 = /^gemini-nano-banana-3(?:$|[-.])/i;
+const GEMINI_NANO_BANANA_2_1 = /^gemini-nano-banana-2\.1(?:$|[-.])/i;
+const GEMINI_3_IMAGE_MODEL = /^gemini-3(?:\.\d+)?(?:$|[-.])/i;
+/** 8K 之前的基础档位：gpt-image-2+ 与 Gemini NB2.1/3.x 共用（两者上限都是 4K）。 */
+const BASE_RESOLUTION_TIERS = ["1K", "2K", "4K"] as const;
+
+/** 该 Gemini 模型真实可分的分辨率档位；只有一个元素表示没有可调空间。 */
+export function geminiImageResolutionTiers(modelId: string): readonly ImageResolution[] {
+  const id = modelId.trim();
+  if (GEMINI_NANO_BANANA_3.test(id)) return IMAGE_RESOLUTIONS;
+  if (GEMINI_NANO_BANANA_2_1.test(id) || GEMINI_3_IMAGE_MODEL.test(id)) return BASE_RESOLUTION_TIERS;
+  return ["1K"];
+}
 
 /** 前端按它渲染分辨率/质量/格式选择器：没有可调空间的维度直接不出现，不做假开关。 */
 export function imageParamSupportFor(modelId: string, imageApiKind: "openai_images" | "gemini" | "custom" | null): OpenAiImageParamSupport {
   if (imageApiKind === "gemini") {
-    return { resolutionTiers: GEMINI_3_IMAGE_MODEL.test(modelId.trim()) ? IMAGE_RESOLUTIONS : ["1K"], quality: false, outputFormat: false };
+    return { resolutionTiers: geminiImageResolutionTiers(modelId), quality: false, outputFormat: false };
   }
   if (imageApiKind !== "openai_images") return { resolutionTiers: ["1K"], quality: false, outputFormat: false };
   const profile = seedreamProfileFor(modelId);
   if (profile) return { resolutionTiers: profile.tiers, quality: false, outputFormat: profile.supportsOutputFormat };
   if (GPT_IMAGE_FAMILY.test(modelId.trim())) {
-    // gpt-image-2 起支持任意宽高，分辨率真实可调；1.x 仍只有 1024 家族。
+    // gpt-image-2 起支持任意宽高，分辨率真实可调（上限 4K，无 8K）；1.x 仍只有 1024 家族。
     const arbitrary = gptImageMajorVersion(modelId) >= 2;
-    return { resolutionTiers: arbitrary ? IMAGE_RESOLUTIONS : ["1K"], quality: true, outputFormat: true };
+    return { resolutionTiers: arbitrary ? BASE_RESOLUTION_TIERS : ["1K"], quality: true, outputFormat: true };
   }
   return { resolutionTiers: ["1K"], quality: false, outputFormat: false };
 }

@@ -52,7 +52,10 @@ export function resolvePatternBackground(input: ResolvePatternBackgroundInput): 
   const fromSource = input.mode === "SOURCE" && input.sourceTransparent === true;
   if (input.mode !== "TRANSPARENT" && !fromSource) return { prompt: input.mode, transparent: null, verifyTransparent: false };
 
-  if (input.model.imageApiKind !== "openai_images" || !supportsTransparentBackground(input.model.id)) {
+  // 透明底按模型能力判定（contracts 同源），不再按协议一刀切：Gemini NB3 走 imageConfig.background，
+  // OpenAI images 走 background 字段，两者都由各自适配器翻译；能力判定已涵盖可执行的生图协议。
+  const executableImageKind = input.model.imageApiKind === "openai_images" || input.model.imageApiKind === "gemini";
+  if (!executableImageKind || !supportsTransparentBackground(input.model.id)) {
     throw new Error(unsupportedTransparentMessage(input));
   }
   // output_format 显式给 png：jpeg 装不下 alpha，Provider 会直接报错或悄悄给一张不透明图。
@@ -61,9 +64,9 @@ export function resolvePatternBackground(input: ResolvePatternBackgroundInput): 
 
 /** 拒绝透明底的说明：必须同时给出"换模型"和"改底版"两条可执行出路，否则用户只能盲试。 */
 function unsupportedTransparentMessage(input: ResolvePatternBackgroundInput): string {
-  const reason = `模型 ${input.model.id} 不支持透明底（它的 images 接口没有 background 参数，只会按提示词画一块看起来透明的棋盘格）`;
+  const reason = `模型 ${input.model.id} 不支持参数级透明底（没有 background 字段，只会按提示词画一块看起来透明的棋盘格）`;
   return input.mode === "TRANSPARENT"
-    ? `所选${reason}。请改用 gpt-image-1 / 1.5 / 2 系列或 doubao-seedream-5-5，或把底版改成白底（白底图可走「提取」链路再转透明底）。`
+    ? `所选${reason}。请改用 gpt-image-1 / 1.5 / 2 系列、doubao-seedream-5-5 或 gemini-nano-banana-3，或把底版改成白底（白底图可走「提取」链路再转透明底）。`
     : `源花型是透明底，所选${reason}，硬跑会把透明底换成白底或棋盘格。请改用支持透明底的模型，或把底版明确改成白底。`;
 }
 

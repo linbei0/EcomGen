@@ -5,7 +5,7 @@
  */
 import { isSeedream55Model } from "./image-model-params.js";
 
-export const SEGMENTATION_PROTOCOLS = ["fal", "grounded_sam", "seedream_layerize", "gitee_sam3"] as const;
+export const SEGMENTATION_PROTOCOLS = ["fal", "grounded_sam", "seedream_layerize", "gitee_sam3", "gemini_layerize"] as const;
 
 export type SegmentationProtocol = (typeof SEGMENTATION_PROTOCOLS)[number];
 
@@ -22,7 +22,9 @@ export const SEGMENTATION_PROTOCOL_CAPABILITIES: Record<SegmentationProtocol, Se
   fal: { label: "fal.ai SAM 3", maxElements: 32, supportsBoxPrompts: true },
   grounded_sam: { label: "Grounded-SAM（自部署）", maxElements: 32, supportsBoxPrompts: true },
   seedream_layerize: { label: "Seedream 图层拆分", maxElements: 16, supportsBoxPrompts: true },
-  gitee_sam3: { label: "Gitee AI SAM 3", maxElements: 32, supportsBoxPrompts: false }
+  gitee_sam3: { label: "Gitee AI SAM 3", maxElements: 32, supportsBoxPrompts: false },
+  // NB3 图层分解一次返回 3-6 张全画幅图（含 1 张补绘底图），故前景元素上限 5；纯 prompt 驱动，无框提示。
+  gemini_layerize: { label: "Gemini 图层分解（Nano Banana 3）", maxElements: 5, supportsBoxPrompts: false }
 };
 
 /** 未选择分割模型时的画框数量默认上限，取 fal 渠道的上限。 */

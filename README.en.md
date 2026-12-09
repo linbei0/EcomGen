@@ -39,7 +39,7 @@ EcomGen is a local-first AI visual workbench for individual e-commerce sellers. 
 
 ### Providers & security boundary
 
-- **Multi-protocol providers**: supports OpenAI-compatible reasoning and image APIs, Google Gemini native image generation (Nano Banana), segmentation providers (fal.ai SAM 3, self-hosted Grounded-SAM, Seedream layerize, Gitee AI SAM 3), and web search sources (Brave, Tavily, self-hosted SearXNG).
+- **Multi-protocol providers**: supports OpenAI-compatible reasoning and image APIs, Google Gemini native image generation (Nano Banana; NB3 adds native transparency and 8K), segmentation providers (fal.ai SAM 3, self-hosted Grounded-SAM, Seedream layerize, Gemini layer decomposition (Nano Banana 3), Gitee AI SAM 3), and web search sources (Brave, Tavily, self-hosted SearXNG).
 - **Local credential isolation**: API keys are encrypted at rest by the backend. The browser never connects to Redis, SQLite, local storage, or external providers directly, and credentials never appear in prompts, logs, or export manifests.
 
 ## How it works
@@ -117,7 +117,8 @@ pnpm dev:web       # Vite dev server, usually http://127.0.0.1:5173
 Open the settings drawer in the top-right corner of the workbench:
 
 - **OpenAI-compatible Images**: provide a Base URL and model ID supporting `/images/generations` and `/images/edits`.
-- **Google Gemini native image generation**: set Base URL to `https://generativelanguage.googleapis.com/v1beta`, model ID such as `gemini-2.5-flash-image`, and image API type to `gemini`. References are sent inline; because Gemini does not support OpenAI-style masks, masked inpainting and outpainting are explicitly rejected by capability checks.
+- **Google Gemini native image generation (Nano Banana)**: set Base URL to `https://generativelanguage.googleapis.com/v1beta` (or a relay that passes this protocol through), and image API type to `gemini`. Model IDs such as `gemini-nano-banana-3` (1K/2K/4K/8K and native transparency), `gemini-nano-banana-2.1`, `gemini-3-pro-image`, `gemini-2.5-flash-image`. References are sent inline; from NB3 onward parameter-level transparency is supported (`background: transparent` yields RGBA PNG), while earlier models have no alpha. Because Gemini does not support OpenAI-style masks, masked inpainting and outpainting are explicitly rejected by capability checks.
+- **Gemini layer decomposition (Nano Banana 3)**: choose the `gemini_layerize` segmentation protocol to split a whole image into an inpainted background plus transparent foreground layers in one request (element pixels still come from the original image; the model only decides the selection). Requires the upstream to pass multi-image output through: the official API works, but **some relays return only a single image and do not support layer decomposition** (their transparency, 8K and image editing may still work); confirm your upstream passes multi-part images through before relying on it.
 - **Segmentation & web search**: configure segmentation providers for AI layering and search sources (tried serially by numeric priority) for visual research.
 
 ## Navigation

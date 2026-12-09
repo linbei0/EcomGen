@@ -180,8 +180,8 @@ export type PatternBackgroundMode = Static<typeof PatternBackgroundMode>;
 
 // 提取：源图以 multipart 随请求上传（同套图反推），源图同时作为来源血缘留痕；
 // 分割 Provider 三元组必须显式提供——花型工坊是全局页，没有项目级分割配置可继承。
-// seedream_layerize 面向多元素图层拆分，不适用单主体花型提取，协议集合在此收窄。
-const PATTERN_EXTRACT_PROTOCOLS = SEGMENTATION_PROTOCOLS.filter((protocol) => protocol !== "seedream_layerize");
+// seedream_layerize / gemini_layerize 面向多元素图层拆分，不适用单主体花型提取，协议集合在此收窄。
+const PATTERN_EXTRACT_PROTOCOLS = SEGMENTATION_PROTOCOLS.filter((protocol) => protocol !== "seedream_layerize" && protocol !== "gemini_layerize");
 
 /**
  * 提取方式。两条路的产物语义不同，界面必须让用户知道自己选的是哪条：

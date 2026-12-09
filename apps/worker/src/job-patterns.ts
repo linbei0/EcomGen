@@ -94,8 +94,8 @@ export async function executePatternExtract(ctx: WorkerContext, job: JobRecord, 
 
   if (!isSegmentationProtocol(input.protocol)) throw new Error("Pattern extract job is missing its segmentation snapshot");
   const protocol: SegmentationProtocol = input.protocol;
-  // seedream_layerize 是多元素图层拆分，与单主体提取语义不符：快照若带该协议直接显式失败。
-  if (protocol === "seedream_layerize") throw new Error("Pattern extraction does not support the seedream_layerize protocol");
+  // seedream_layerize / gemini_layerize 是多元素图层拆分，与单主体提取语义不符：快照若带该协议直接显式失败。
+  if (protocol === "seedream_layerize" || protocol === "gemini_layerize") throw new Error(`Pattern extraction does not support the ${protocol} protocol`);
   const segmentationProviderId = typeof input.segmentationProviderId === "string" ? input.segmentationProviderId : "";
   const segmentationModelId = typeof input.segmentationModelId === "string" ? input.segmentationModelId : "";
   if (!segmentationProviderId || !segmentationModelId) throw new Error("Pattern extract job is missing its segmentation snapshot");
@@ -195,7 +195,7 @@ export async function executePatternForge(ctx: WorkerContext, job: JobRecord, si
     await updateJob(job, { providerTaskId: EXTERNAL_REQUEST_STARTED, progress: 20 + Math.round(((candidateIndex - 1) / candidateCount) * 60) });
     const idempotencyKey = generationKeyFor(job.id, candidateIndex);
     const result = await generator.generate(model.imageApiKind === "gemini"
-      ? { model: model.id, prompt, imageAspectRatio: "1:1" as ImageAspectRatio, imageResolution: resolution, idempotencyKey, signal }
+      ? { model: model.id, prompt, imageAspectRatio: "1:1" as ImageAspectRatio, imageResolution: resolution, ...(backgroundPlan.transparent ?? {}), idempotencyKey, signal }
       : { model: model.id, prompt, ...openAiImageRequestParams(model.id, resolution, "1:1", "1024x1024", { quality: DEFAULT_IMAGE_QUALITY }), ...(backgroundPlan.transparent ?? {}), idempotencyKey, signal });
     throwIfCancelled(job);
     await storePatternCandidate(ctx, job, result.image, { baseName, index: candidateIndex, total: candidateCount }, { sourceType: "GENERATED", sourceAssetHash: null, parentPatternId: null, tags: [] });

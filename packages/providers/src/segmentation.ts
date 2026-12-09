@@ -7,10 +7,10 @@ import { GiteeSam3SegmentationProvider } from "./gitee-sam3.js";
 import type { ProviderConnection } from "./openai-compatible.js";
 
 /**
- * 逐元素文本/框提示分割协议（seedream_layerize 走整图图层合成，不经过此接口）。
+ * 逐元素文本/框提示分割协议（seedream_layerize 与 gemini_layerize 走整图图层合成，不经过此接口）。
  * 新增协议时在 contracts 注册能力记录，并在此工厂加一个 case——业务代码不再按协议分支。
  */
-export type PromptSegmentationProtocol = Exclude<SegmentationProtocol, "seedream_layerize">;
+export type PromptSegmentationProtocol = Exclude<SegmentationProtocol, "seedream_layerize" | "gemini_layerize">;
 
 export interface SegmentationProviderLike {
   segment(input: FalSegmentationInput): Promise<FalSegmentationResult>;

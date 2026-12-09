@@ -68,7 +68,7 @@ export async function executeGeneration(ctx: WorkerContext, job: JobRecord, sign
     ? highInputFidelityForOpenAiImageModel(model.id)
     : undefined;
   const result = await generator.generate(model.imageApiKind === "gemini"
-    ? { model: model.id, prompt: compiledPrompt, imageAspectRatio: aspectRatio, imageResolution: resolution, images: images.length ? images : undefined, idempotencyKey: generationKey, signal }
+    ? { model: model.id, prompt: compiledPrompt, imageAspectRatio: effectiveAspectRatio, imageResolution: resolution, images: images.length ? images : undefined, idempotencyKey: generationKey, signal }
     : { model: model.id, prompt: compiledPrompt, ...openAiImageRequestParams(model.id, resolution, effectiveAspectRatio, fallbackDefaultSize, { quality: openAiQuality, outputFormat: openAiOutputFormat }), images: images.length ? images : undefined, inputFidelity, idempotencyKey: generationKey, signal });
   throwIfCancelled(job);
   await updateJob(job, { progress: 80, providerTaskId: result.providerTaskId ?? EXTERNAL_REQUEST_STARTED });

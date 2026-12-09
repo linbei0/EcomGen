@@ -60,7 +60,7 @@ export function resolveSegmentationModel(repository: EcomRepository, providerId:
   if (!model.segmentationProtocol) throw new ApiError(422, "CAPABILITY_UNSUPPORTED", "Selected segmentation model has no segmentation API configured");
   const requested = requestedProtocol ? enumValue(requestedProtocol, [...SEGMENTATION_PROTOCOLS], "protocol") : undefined;
   if (requested && requested !== model.segmentationProtocol) throw new ApiError(400, "VALIDATION_ERROR", `protocol must match the model's declared protocol (${model.segmentationProtocol})`);
-  if (model.segmentationProtocol === "seedream_layerize") throw new ApiError(422, "CAPABILITY_UNSUPPORTED", `${purpose}不支持 Seedream 图层拆分协议，请选择 SAM 类分割模型`);
+  if (model.segmentationProtocol === "seedream_layerize" || model.segmentationProtocol === "gemini_layerize") throw new ApiError(422, "CAPABILITY_UNSUPPORTED", `${purpose}不支持整图图层拆分协议（${model.segmentationProtocol}），请选择 SAM 类分割模型`);
   return { providerId, modelId, protocol: model.segmentationProtocol };
 }
 
@@ -73,7 +73,7 @@ export function assertTransparentBackground(repository: EcomRepository, provider
   if (mode !== "TRANSPARENT") return;
   const declared = providerId && modelId ? repository.getProvider(providerId)?.models.find((candidate) => candidate.id === modelId) : undefined;
   if (declared && supportsTransparentBackground(declared.id)) return;
-  throw new ApiError(422, "CAPABILITY_UNSUPPORTED", `模型 ${modelId ?? ""} 不支持透明底，请改用 gpt-image-1 / 1.5 / 2 系列，或把底版改成白底`);
+  throw new ApiError(422, "CAPABILITY_UNSUPPORTED", `模型 ${modelId ?? ""} 不支持透明底，请改用 gpt-image-1 / 1.5 / 2 系列、Seedream 5.5 或 Gemini Nano Banana 3，或把底版改成白底`);
 }
 
 /**

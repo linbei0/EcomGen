@@ -8,6 +8,7 @@ import type {
   StoryboardMode,
   TargetMarket,
 } from "@ecomgen/contracts";
+import { isSegmentationProtocol } from "@ecomgen/contracts";
 import type { SqliteDatabase } from "../database.js";
 import { normalize } from "../fingerprint.js";
 import { type Row, json, now, parse } from "./internal.js";
@@ -226,7 +227,7 @@ function mapProject(row: Row): ProjectRecord {  return {
     reasoningModelId: row.reasoning_model_id ? String(row.reasoning_model_id) : null,
     imageProviderId: row.image_provider_id ? String(row.image_provider_id) : null,
     imageModelId: row.image_model_id ? String(row.image_model_id) : null,
-    segmentationModel: row.segmentation_provider_id && row.segmentation_model_id ? { providerId: String(row.segmentation_provider_id), modelId: String(row.segmentation_model_id), protocol: row.segmentation_protocol === "grounded_sam" || row.segmentation_protocol === "seedream_layerize" ? row.segmentation_protocol : "fal" } : null,
+    segmentationModel: row.segmentation_provider_id && row.segmentation_model_id ? { providerId: String(row.segmentation_provider_id), modelId: String(row.segmentation_model_id), protocol: isSegmentationProtocol(row.segmentation_protocol) ? row.segmentation_protocol : "fal" } : null,
     defaultMode: row.default_mode as StoryboardMode,
     imageResolution: (row.image_resolution as ImageResolution | undefined) ?? "1K",
     imageAspectRatio: (row.image_aspect_ratio as ImageAspectRatio | undefined) ?? "AUTO",

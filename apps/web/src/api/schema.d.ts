@@ -1773,7 +1773,7 @@ export interface components {
         /** @enum {string} */
         LibraryItemKind: "PRODUCT" | "REFERENCE" | "GENERATED" | "LAYER" | "MODEL" | "PATTERN" | "PRINT_PACK";
         /** @enum {string} */
-        ImageResolution: "1K" | "2K" | "4K";
+        ImageResolution: "1K" | "2K" | "4K" | "8K";
         /** @enum {string} */
         ImageAspectRatio: "AUTO" | "1:1" | "2:3" | "3:2" | "3:4" | "4:3" | "4:5" | "5:4" | "9:16" | "16:9" | "21:9";
         /** @enum {string} */
@@ -1831,7 +1831,7 @@ export interface components {
              * @description Segmentation API protocol declared for this model; mutually exclusive with imageApiKind.
              * @enum {string}
              */
-            segmentationProtocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3";
+            segmentationProtocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3" | "gemini_layerize";
         };
         ModelDefinition: {
             id: string;
@@ -1845,7 +1845,7 @@ export interface components {
              * @description Segmentation API protocol declared for this model; mutually exclusive with imageApiKind.
              * @enum {string}
              */
-            segmentationProtocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3";
+            segmentationProtocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3" | "gemini_layerize";
         };
         Asset: {
             /** Format: uuid */
@@ -2326,10 +2326,10 @@ export interface components {
             supportsStructuredOutput: boolean;
             imageApiKind?: "openai_images" | "gemini" | "custom" | null;
             /**
-             * @description Segmentation API protocol declared for this model (fal.ai SAM 3, self-hosted Grounded-SAM, Volcengine Seedream layer decomposition, or Gitee AI SAM 3 pipeline); mutually exclusive with imageApiKind.
+             * @description Segmentation API protocol declared for this model (fal.ai SAM 3, self-hosted Grounded-SAM, Volcengine Seedream layer decomposition, Gemini layer decomposition (Nano Banana 3), or Gitee AI SAM 3 pipeline); mutually exclusive with imageApiKind.
              * @enum {string}
              */
-            segmentationProtocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3";
+            segmentationProtocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3" | "gemini_layerize";
         };
         ModelRef: {
             /** Format: uuid */
@@ -2496,7 +2496,7 @@ export interface components {
              * @description Segmentation API protocol; derived from the model's declared segmentationProtocol and re-stated here for the Worker adapter. A body protocol that contradicts the declared one is rejected.
              * @enum {string}
              */
-            protocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3";
+            protocol?: "fal" | "grounded_sam" | "seedream_layerize" | "gitee_sam3" | "gemini_layerize";
         };
         Storyboard: {
             /** Format: uuid */

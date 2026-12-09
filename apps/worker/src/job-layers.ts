@@ -6,10 +6,11 @@ import type { LayerExportLayerFileRecord, LayerExportRecord, LayerPlanRecord } f
 import { isSegmentationProtocol, SEGMENTATION_PROTOCOL_CAPABILITIES } from "@ecomgen/contracts";
 import { planLayerElements } from "@ecomgen/agent";
 import { buildReasoningModel } from "@ecomgen/providers";
-import { SeedreamLayerizeProvider, createSegmentationProvider } from "@ecomgen/providers";
+import { GeminiLayerizeProvider, SeedreamLayerizeProvider, createSegmentationProvider } from "@ecomgen/providers";
 import { createPsdLayerAccumulator, extractAlpha, invertMask, multiplyAlpha, unionOfMasks } from "./layer-composite.js";
 import { decodeRgba, maskHasForeground, normalizeMask, pngFromRgba } from "./mask-utils.js";
 import { seedreamLayerizePrompt, seedreamLayerMask, seedreamMatches } from "./seedream-layerize.js";
+import { geminiLayerizePrompt, nearestGeminiAspectRatio } from "./gemini-layerize.js";
 import { mimeForStoragePath, safeName, projectIdFor, JobCancelled } from "./context.js";
 import type { WorkerContext } from "./context.js";
 
@@ -140,6 +141,25 @@ export async function executeLayerExport(ctx: WorkerContext, job: JobRecord, sig
         await updateJob(job, { progress: 10 + Math.round((cutoutTargets.length / Math.max(1, result.layers.length)) * 50) });
       }
       if (cutoutTargets.length === 0) throw new Error("Seedream 未拆分出任何有效图层，请调整元素描述或画框后重试");
+    } else if (protocol === "gemini_layerize") {
+      // NB3 一次调用分解全部元素：编号式 prompt 保证返回图序与元素一一对齐（API 不带 name/bbox）。
+      // background 省略（auto）让第 0 张补绘底图保持不透明；aspectRatio 锁定源图画布，2K+high 提升对齐（适配器内固定）。
+      const layerizer = new GeminiLayerizeProvider({ baseUrl: provider.baseUrl, apiKey }, { modelId: segmentationModelId });
+      const result = await layerizer.layerize({ imageUrl, prompt: geminiLayerizePrompt(elements), aspectRatio: nearestGeminiAspectRatio(width, height), imageSize: "2K", signal });
+      throwIfCancelled(job);
+      if (result.base) inpaintedBackground = await decodeRgba(result.base, width, height);
+      for (const [index, png] of result.layers.entries()) {
+        throwIfCancelled(job);
+        // 图层 alpha 只作选区回贴：全幅同尺寸直接取 alpha，尺寸不符时缩放到原图画布（复用 seedream 选区工具）。
+        const mask = await seedreamLayerMask(png, null, width, height);
+        // 空白图层是模型漏拆，不能静默跳过后当成成功：明确失败让用户调整描述。
+        if (!maskHasForeground(mask)) throw new Error(`Gemini 图层「${index + 1}」没有有效前景，请调整元素描述后重试`);
+        // 按编号 prompt 顺序对齐元素；API 无包围盒，不伪造实测 bbox，前端回退方案/手动画框。
+        const matched = elements[index];
+        cutoutTargets.push({ name: matched?.name ?? `图层 ${index + 1}`, mask });
+        await updateJob(job, { progress: 10 + Math.round((cutoutTargets.length / Math.max(1, result.layers.length)) * 50) });
+      }
+      if (cutoutTargets.length === 0) throw new Error("Gemini 未分解出任何有效图层，请调整元素描述后重试");
     } else {
       // protocol 是项目配置里的显式字段：文本提示分割协议的差异由适配器各自消化，
       // 业务层只按注册表能力决定是否携带框提示（LSP：SegmentationProviderLike 统一 segment/probe）。

@@ -25,10 +25,16 @@ describe("花型底版解析", () => {
     expect(plan.verifyTransparent).toBe(true);
   });
 
+  it("Gemini NB3 走参数级透明底：门控按能力而非 imageApiKind，gemini kind 同样放行", () => {
+    const plan = resolvePatternBackground({ mode: "TRANSPARENT", model: { id: "gemini-nano-banana-3", imageApiKind: "gemini" } });
+    expect(plan.transparent).toEqual({ background: "transparent", outputFormat: "png" });
+    expect(plan.verifyTransparent).toBe(true);
+  });
+
   it("模型给不了透明底时在付费调用前就拒绝，并给出两条出路", () => {
     for (const model of [gemini, thirdParty]) {
       // 兼容端点上的第三方模型同样给不了：imageApiKind 说是 images 接口，能力表不认它。
-      expect(() => resolvePatternBackground({ mode: "TRANSPARENT", model })).toThrow(/不支持透明底/);
+      expect(() => resolvePatternBackground({ mode: "TRANSPARENT", model })).toThrow(/不支持参数级透明底/);
       expect(() => resolvePatternBackground({ mode: "TRANSPARENT", model })).toThrow(/白底/);
     }
   });

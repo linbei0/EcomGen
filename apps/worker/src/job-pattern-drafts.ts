@@ -243,7 +243,7 @@ export async function executeDraftGenerate(ctx: WorkerContext, job: JobRecord, s
   const size = resolveOpenAiImageSize(model.id, resolution, aspectRatio, "1024x1024");
   await runDraftSlots(ctx, job, batch, snapshot, async (slotIndex) => {
     const result = await runPaidDraftCall(ctx, job, () => generator.generate(model.imageApiKind === "gemini"
-      ? { model: model.id, prompt, ...(references.length ? { images: references } : {}), imageAspectRatio: (aspectRatio === "AUTO" ? "1:1" : aspectRatio) as ImageAspectRatio, imageResolution: resolution, idempotencyKey: generationKeyFor(job.id, slotIndex), signal }
+      ? { model: model.id, prompt, ...(references.length ? { images: references } : {}), imageAspectRatio: (aspectRatio === "AUTO" ? "1:1" : aspectRatio) as ImageAspectRatio, imageResolution: resolution, ...(backgroundPlan.transparent ?? {}), idempotencyKey: generationKeyFor(job.id, slotIndex), signal }
       : { model: model.id, prompt, ...openAiImageRequestParams(model.id, resolution, aspectRatio, "1024x1024", { quality }), ...(references.length ? { images: references } : {}), ...(backgroundPlan.transparent ?? {}), idempotencyKey: generationKeyFor(job.id, slotIndex), signal }));
     let warning: string | undefined;
     try { await verifyPatternBackground(backgroundPlan, result.image, "起稿"); } catch (error) { warning = errorMessage(error); }
@@ -334,7 +334,7 @@ export async function executeDraftCutout(ctx: WorkerContext, job: JobRecord, sig
   throwIfCancelled(job);
   const segmentation = snapshot.segmentation;
   if (!segmentation || !isSegmentationProtocol(segmentation.protocol)) throw new Error("去底任务缺少分割模型快照");
-  if (segmentation.protocol === "seedream_layerize") throw new Error("去底不支持 seedream_layerize 图层拆分协议");
+  if (segmentation.protocol === "seedream_layerize" || segmentation.protocol === "gemini_layerize") throw new Error(`去底不支持 ${segmentation.protocol} 图层拆分协议`);
   const parentId = snapshot.parentCandidateId ?? "";
   const parent = repository.getDraftCandidate(parentId);
   if (!parent) throw new Error("去底任务缺少父候选");

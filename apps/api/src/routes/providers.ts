@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import {
   GeminiImageProvider,
+  GeminiLayerizeProvider,
   OpenAiCompatibleImageProvider,
   ProviderError,
   SeedreamLayerizeProvider,
@@ -73,10 +74,12 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ApiContext): v
       if (kind === "segmentation") {
         // 分割探测只做零费用连通性检查（/models 或最小请求），不调用真实分割
         const apiKey = secrets.decrypt(provider.encryptedApiKey);
-        // seedream 走整图图层合成协议（无逐元素接口），其余文本提示协议统一由工厂选择适配器
+        // seedream / gemini 走整图图层合成协议（无逐元素接口），其余文本提示协议统一由工厂选择适配器
         const probe = model.segmentationProtocol === "seedream_layerize"
           ? await new SeedreamLayerizeProvider({ baseUrl: provider.baseUrl, apiKey }).probe()
-          : await createSegmentationProvider(model.segmentationProtocol as PromptSegmentationProtocol, { baseUrl: provider.baseUrl, apiKey }).probe();
+          : model.segmentationProtocol === "gemini_layerize"
+            ? await new GeminiLayerizeProvider({ baseUrl: provider.baseUrl, apiKey }).probe()
+            : await createSegmentationProvider(model.segmentationProtocol as PromptSegmentationProtocol, { baseUrl: provider.baseUrl, apiKey }).probe();
         return { ok: true, providerId, modelId, kind, ...probe, modelAvailable: null };
       }
       const probe = model.imageApiKind === "gemini"

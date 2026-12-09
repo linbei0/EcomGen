@@ -30,9 +30,13 @@ export const UserAssetKind = Type.Enum({ PRODUCT: "PRODUCT", REFERENCE: "REFEREN
 export const LibraryItemSource = Type.Enum({ UPLOADED: "UPLOADED", GENERATED: "GENERATED", MODEL: "MODEL" }, { $id: "#/components/schemas/LibraryItemSource" });
 /** 资产库筛选类别：上传素材按用途分为商品/参考，生成结果、分层切图、花型与规格包各列一类。 */
 export const LibraryItemKind = Type.Enum({ PRODUCT: "PRODUCT", REFERENCE: "REFERENCE", GENERATED: "GENERATED", LAYER: "LAYER", MODEL: "MODEL", PATTERN: "PATTERN", PRINT_PACK: "PRINT_PACK" }, { $id: "#/components/schemas/LibraryItemKind" });
-export const ImageResolution = Type.Enum({ K1: "1K", K2: "2K", K4: "4K" }, { $id: "#/components/schemas/ImageResolution" });
-/** ImageResolution 的取值元组；与枚举同源维护，供运行时校验与遍历复用。 */
-export const IMAGE_RESOLUTIONS = ["1K", "2K", "4K"] as const;
+export const ImageResolution = Type.Enum({ K1: "1K", K2: "2K", K4: "4K", K8: "8K" }, { $id: "#/components/schemas/ImageResolution" });
+/**
+ * ImageResolution 的取值元组；与枚举同源维护，供运行时校验与遍历复用。
+ * 8K 仅 Gemini Nano Banana 3 真正消费；其余模型由各自档位判定门控（见 image-model-params），
+ * 枚举接受 8K 不代表每个模型都出 8K——拿到手的档位仍按模型能力收敛。
+ */
+export const IMAGE_RESOLUTIONS = ["1K", "2K", "4K", "8K"] as const;
 /**
  * 生图质量档位，语义对齐 gpt-image 的 quality 参数（成本与细节随档位升降）。
  * 只有声明支持的模型才会真正收到该参数（见 image-model-params 的判定）；

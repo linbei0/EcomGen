@@ -39,7 +39,7 @@ EcomGen 是一款面向个人卖家的本地优先电商 AI 视觉工作台。�
 
 ### Provider 与安全边界
 
-- **多协议模型适配**：支持 OpenAI-compatible 推理与生图、Google Gemini 原生生图（Nano Banana），以及 fal.ai SAM 3、自部署 Grounded-SAM、Seedream 图层拆分、Gitee AI SAM 3 等分割协议；联网研究支持 Brave、Tavily 与自部署 SearXNG。
+- **多协议模型适配**：支持 OpenAI-compatible 推理与生图、Google Gemini 原生生图（Nano Banana，NB3 起含原生透明底与 8K），以及 fal.ai SAM 3、自部署 Grounded-SAM、Seedream 图层拆分、Gemini 图层分解（Nano Banana 3）、Gitee AI SAM 3 等分割协议；联网研究支持 Brave、Tavily 与自部署 SearXNG。
 - **本地密钥隔离**：API Key 由后端加密存储，前端不直连 Redis、SQLite、本地目录或外部 Provider，凭据不进入 Prompt、日志或导出清单。
 
 ## 工作原理
@@ -117,7 +117,8 @@ pnpm dev:web       # Vite 开发服务器，通常为 http://127.0.0.1:5173
 进入工作台右上角设置抽屉即可配置模型与搜索源：
 
 - **OpenAI-compatible Images**：填写兼容 `/images/generations` 与 `/images/edits` 的 Base URL 与模型 ID。
-- **Google Gemini 原生生图**：Base URL 填 `https://generativelanguage.googleapis.com/v1beta`，模型 ID 如 `gemini-2.5-flash-image`，生图 API 类型选 `gemini`。参考图以内联方式发送；由于协议不支持 OpenAI 式蒙版，局部蒙版重绘与画布外扩会按能力检查显式拒绝。
+- **Google Gemini 原生生图（Nano Banana）**：Base URL 填 `https://generativelanguage.googleapis.com/v1beta`（或透传该协议的中转地址），生图 API 类型选 `gemini`。模型 ID 如 `gemini-nano-banana-3`（支持 1K/2K/4K/8K 与原生透明底）、`gemini-nano-banana-2.1`、`gemini-3-pro-image`、`gemini-2.5-flash-image`。参考图以内联方式发送；NB3 起支持参数级透明底（`background: transparent` 自动输出 RGBA PNG），更早模型无 alpha。由于协议不支持 OpenAI 式蒙版，局部蒙版重绘与画布外扩会按能力检查显式拒绝。
+- **Gemini 图层分解（Nano Banana 3）**：分割协议选 `gemini_layerize`，一次请求把整图拆成补绘背景 + 多张透明前景层（元素像素仍取自原图，模型只决定选区）。需上游透传多图输出：官方 API 可用；**部分中转只返回单图，不支持图层分解**（其透明底、8K 与生图编辑可能正常），接入前请先确认上游是否透传多 part 图像。
 - **图像分割与联网搜索**：按需配置分割 Provider（用于 AI 分层）与搜索源（按数值优先级串行回退）。
 
 ## 界面导航

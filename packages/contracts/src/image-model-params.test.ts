@@ -135,9 +135,12 @@ describe("模型参数能力判定", () => {
     // gpt-image-2 起（含 2.5 等后缀变体）分辨率真实可调。
     expect(imageParamSupportFor("gpt-image-2", "openai_images")).toEqual({ resolutionTiers: ["1K", "2K", "4K"], quality: true, outputFormat: true });
     expect(imageParamSupportFor("gpt-image-2.5-1k", "openai_images")!.resolutionTiers).toEqual(["1K", "2K", "4K"]);
-    // imageSize 只有 Gemini 3 生图模型真正消费。
+    // imageSize 由 Gemini 3 / Nano Banana 家族消费，档位按 contracts 同源家族判定。
     expect(imageParamSupportFor("gemini-3-pro-image-preview", "gemini")!.resolutionTiers).toEqual(["1K", "2K", "4K"]);
     expect(imageParamSupportFor("gemini-2.5-flash-image", "gemini")!.resolutionTiers).toEqual(["1K"]);
+    // NB3/NB2.1 命名不匹配 /^gemini-3/：NB3 独占 8K，NB2.1 维持 1K/2K/4K，判错会静默丢档位或发出被拒请求。
+    expect(imageParamSupportFor("gemini-nano-banana-3", "gemini")!.resolutionTiers).toEqual(["1K", "2K", "4K", "8K"]);
+    expect(imageParamSupportFor("gemini-nano-banana-2.1", "gemini")!.resolutionTiers).toEqual(["1K", "2K", "4K"]);
     expect(imageParamSupportFor("未声明模型", "custom")!.quality).toBe(false);
   });
 });
