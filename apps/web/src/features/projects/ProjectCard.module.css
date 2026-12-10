@@ -9,6 +9,7 @@
   text-decoration: none;
   transition:
     border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
     transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -47,16 +48,17 @@
 
 .card:hover {
   border-color: var(--line-2);
-  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(13, 13, 15, 0.55);
+  transform: translateY(-2px);
 }
 
 .cover {
   position: relative;
   aspect-ratio: 4 / 5;
   overflow: hidden;
+  /* 无封面时的占位：只留一层极淡琥珀光晕，不画横线网格，避免与真实商品图抢注意力 */
   background:
-    linear-gradient(135deg, var(--bg-3), transparent 62%),
-    linear-gradient(var(--line-1) 1px, transparent 1px) 0 0 / 100% 24px,
+    radial-gradient(100% 80% at 100% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 62%),
     var(--bg-2);
 }
 
@@ -84,8 +86,13 @@
   left: 16px;
   bottom: 16px;
   font-family: var(--font-display);
-  font-size: 42px;
+  font-size: 32px;
   line-height: 1;
+  color: var(--text-3);
+  transition: color 0.2s ease;
+}
+
+.card:hover .coverMark {
   color: var(--accent);
 }
 
@@ -157,25 +164,27 @@
   font-size: 11px;
   line-height: 1.2;
   letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
 }
 
 .body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 14px 14px;
+  padding: 12px 14px 16px;
 }
 
 .category {
   margin: 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
 }
 
 .name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 400;
   color: var(--text-1);
 }

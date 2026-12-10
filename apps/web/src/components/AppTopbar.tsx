@@ -58,15 +58,20 @@ export function AppTopbar({ current, brand, leftExtra, center, settingsOpen, onS
       {/* 中列空着也要占位，否则操作区会被网格排到中列。 */}
       <div className={styles.center}>{center}</div>
       <nav className={styles.actions} aria-label="全局导航">
-        <HealthBadge />
         {sections.map(({ section, path, label, icon }) => (
-          <Button key={section} icon={icon} onClick={() => void navigate(path)}>
+          <Button key={section} type="text" icon={icon} onClick={() => void navigate(path)}>
             {label}
           </Button>
         ))}
-        <Button icon={<Settings2 size={16} strokeWidth={1.75} />} onClick={() => onSettingsOpenChange(true)}>
+        <Button
+          type="text"
+          icon={<Settings2 size={16} strokeWidth={1.75} />}
+          onClick={() => onSettingsOpenChange(true)}
+        >
           设置
         </Button>
+        <span className={styles.divider} aria-hidden />
+        <HealthBadge />
       </nav>
       <SettingsDrawer open={settingsOpen} onClose={() => onSettingsOpenChange(false)} />
     </header>

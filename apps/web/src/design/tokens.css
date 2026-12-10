@@ -22,6 +22,7 @@
   --accent-hover: #e4b45a;
   --accent-active: #c2902f;
   --accent-subtle: rgba(217, 164, 65, 0.12);
+  --accent-subtle-hover: rgba(217, 164, 65, 0.2);
   --accent-line: rgba(217, 164, 65, 0.4);
 
   /* 语义色（全部降饱和） */

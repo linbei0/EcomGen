@@ -90,6 +90,7 @@ export function HomePage() {
 
       <motion.main className={styles.main} variants={staggerContainer} initial="hidden" animate="visible">
         <motion.section className={styles.hero} variants={fadeUp}>
+          <span className={styles.heroRule} aria-hidden />
           <p className={styles.eyebrow}>本地优先 · 电商套图</p>
           <h1 className={styles.headline}>
             上传一张商品图，
@@ -115,9 +116,9 @@ export function HomePage() {
 
         <motion.section className={styles.gallery} variants={fadeUp} aria-label="项目画廊">
           <div className={styles.galleryHeader}>
-            <div>
+            <div className={styles.galleryHeading}>
               <p className={styles.galleryTitle}>项目画廊</p>
-              <p className={styles.galleryHint}>{projects.isPending ? "正在加载项目…" : `${items.length} 个活跃项目`}</p>
+              <span className={styles.galleryCount}>{projects.isPending ? "正在加载项目…" : `${items.length} 个活跃项目`}</span>
             </div>
             <Button
               type="text"

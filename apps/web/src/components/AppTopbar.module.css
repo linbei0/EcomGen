@@ -46,10 +46,18 @@
   min-width: 0;
 }
 
+/* 导航项是 text 按钮（无描边），靠 2px 间距读作一组；徽章用分隔线隔开。 */
 .actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 2px;
+}
+
+.divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 10px;
+  background: var(--line-1);
 }
 
 @media (max-width: 720px) {

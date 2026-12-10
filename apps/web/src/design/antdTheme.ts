@@ -1,36 +1,94 @@
 import { theme, type ThemeConfig } from "antd";
 
 /**
- * tokens.css → AntD 主题映射。token 值直接引用 CSS 变量，保证色彩单一事实来源。
+ * tokens.css → AntD 主题映射。tokens.css 仍是 CSS 侧的颜色事实来源，这里只负责映射。
  * 定制只走 token + components API，不改 AntD 内部 DOM。
  *
- * 一条必须记住的边界：**参与派生的种子色不能写 CSS 变量**。
- * AntD 会拿 colorPrimary 一类种子在 JS 里算出整族派生色（primary-1..10、hover、border、bg、text），
- * 拿到解析不了的 `var(--x)` 时整族会塌成近黑——实测 colorPrimary 变成 `#030303`、primaryBorder 变成
- * `#0e0e0e`、Progress 的填充色也是 `#030303`，于是"已填充"和页面底色几乎同色。
- * 下面各组件的 track/fill 色就是为此逐个写死的（它们只被原样输出，不参与派生，所以可以用变量）。
- * 若要根治全站的主色偏黑，得把种子改成字面量并同步改 tokens.css 的单源约定，那是一处独立决定。
+ * 两条必须记住的边界：
+ *
+ * 1. **参与派生的种子色必须写字面量。** AntD 会拿 colorPrimary 一类种子在 JS 里算出整族派生色，
+ *    而 FastColor 解析不了 `var(--x)`（实测算成 #000000），整族会塌成近黑；同时 alias.js 会把种子键
+ *    从 override 里删掉，`token` 覆盖不了它们的最终值。所以种子写 tokens.css 的字面量，
+ *    再由 pinBrand 这段第二 derivative 把品牌色族钉回同一份字面量（dark 算法默认会把主色压暗）。
+ *
+ * 2. **进入 JS 色运算的 token 必须是可解析色值。** alias.js 用 getAlphaColor 算 colorSplit / controlOutline，
+ *    Button 用它算各预设色的阴影色，DatePicker 会对 colorPrimary 做 lighten。
+ *    因此 colorBgContainer、colorBorderSecondary、colorPrimaryBg 写字面量；
+ *    其余中性色继续用 CSS 变量覆盖（它们的派生值会偏灰紫）。
+ *
+ * 组件级 token（components.X）只被原样输出、不参与派生，可以放心用 CSS 变量。
  */
+
+/** 与 tokens.css 一一对应的字面量；antdTheme.test.ts 会校验它们没有漂移。 */
+const BRAND = {
+  accent: "#d9a441",
+  accentHover: "#e4b45a",
+  accentActive: "#c2902f",
+  accentSubtle: "rgba(217, 164, 65, 0.12)",
+  accentSubtleHover: "rgba(217, 164, 65, 0.2)",
+  accentLine: "rgba(217, 164, 65, 0.4)",
+  success: "#5fa87c",
+  warning: "#d98e41",
+  danger: "#d95f4e",
+  bgBase: "#0d0d0f",
+  bgContainer: "#131316",
+  textBase: "#edece6",
+  line: "rgba(237, 236, 230, 0.08)",
+} as const;
+
+/** dark 算法会把主色压暗、bg/border 压深，这里把品牌色族钉回 tokens.css 的取值。 */
+const BRAND_PINS = {
+  colorPrimary: BRAND.accent,
+  colorPrimaryHover: BRAND.accentHover,
+  colorPrimaryActive: BRAND.accentActive,
+  colorPrimaryBg: BRAND.accentSubtle,
+  colorPrimaryBgHover: BRAND.accentSubtleHover,
+  colorPrimaryBorder: BRAND.accentLine,
+  colorPrimaryBorderHover: BRAND.accent,
+  colorPrimaryText: BRAND.accent,
+  colorPrimaryTextHover: BRAND.accentHover,
+  colorPrimaryTextActive: BRAND.accentActive,
+  colorSuccess: BRAND.success,
+  colorWarning: BRAND.warning,
+  colorError: BRAND.danger,
+  colorInfo: BRAND.accent,
+  colorLink: BRAND.accent,
+  colorLinkHover: BRAND.accentHover,
+  colorLinkActive: BRAND.accentActive,
+} as const;
+
+type MappingAlgorithm = typeof theme.darkAlgorithm;
+
+/** 必须是模块级稳定函数：createTheme 按函数引用缓存主题实例。 */
+const pinBrand: MappingAlgorithm = (_seed, mapToken) => ({
+  ...(mapToken ?? ({} as ReturnType<MappingAlgorithm>)),
+  ...BRAND_PINS,
+});
+
 export const antdTheme: ThemeConfig = {
-  algorithm: theme.darkAlgorithm,
+  algorithm: [theme.darkAlgorithm, pinBrand],
   token: {
-    colorBgBase: "var(--bg-0)",
-    colorBgContainer: "var(--bg-1)",
+    // 种子：必须字面量（边界 1）
+    colorPrimary: BRAND.accent,
+    colorSuccess: BRAND.success,
+    colorWarning: BRAND.warning,
+    colorError: BRAND.danger,
+    colorInfo: BRAND.accent,
+    colorLink: BRAND.accent,
+    colorBgBase: BRAND.bgBase,
+    // 让派生的 fill / 占位符 / 禁用文本带暖调，而不是从纯白起算
+    colorTextBase: BRAND.textBase,
+    // 进入 JS 色运算，必须可解析（边界 2）
+    colorBgContainer: BRAND.bgContainer,
+    colorBorderSecondary: BRAND.line,
+    // 其余中性色：派生值偏灰紫，用 CSS 变量覆盖回 tokens.css
     colorBgElevated: "var(--bg-2)",
     colorBgLayout: "var(--bg-0)",
+    colorBgSpotlight: "var(--bg-3)",
     colorBorder: "var(--line-1)",
-    colorBorderSecondary: "var(--line-1)",
     colorText: "var(--text-1)",
     colorTextSecondary: "var(--text-2)",
     colorTextTertiary: "var(--text-3)",
-    colorPrimary: "var(--accent)",
-    colorPrimaryHover: "var(--accent-hover)",
-    colorPrimaryActive: "var(--accent-active)",
-    colorSuccess: "var(--success)",
-    colorWarning: "var(--warning)",
-    // AntD 需要具体色值来派生危险按钮的 hover/active 色，CSS 变量会被误算为黑色。
-    colorError: "#d95f4e",
-    colorInfo: "var(--accent)",
     colorFillAlter: "var(--bg-2)",
     fontSize: 13,
     borderRadius: 8,
@@ -39,7 +97,13 @@ export const antdTheme: ThemeConfig = {
     fontFamilyCode: "'JetBrains Mono', ui-monospace, Consolas, monospace",
   },
   components: {
-    Button: { primaryShadow: "none", dangerColor: "#ffffff" },
+    Button: {
+      primaryShadow: "none",
+      // 琥珀底配深字才达标；默认取 colorTextLightSolid（白字），对比度约 2:1
+      primaryColor: BRAND.bgBase,
+      dangerColor: "#ffffff",
+      textHoverBg: "var(--bg-3)",
+    },
     Modal: { contentBg: "var(--bg-2)" },
     Drawer: { colorBgElevated: "var(--bg-1)" },
     Menu: {
@@ -52,22 +116,10 @@ export const antdTheme: ThemeConfig = {
     Upload: { colorFillAlter: "var(--bg-2)" },
     Tabs: { itemSelectedColor: "var(--accent)" },
     /*
-     * Progress 的填充色默认派生自 colorInfo（上面那条边界说明里的坑），实测落到 #030303，
-     * 与页面底色 #0d0d0f 几乎同色——剩下那条 #222227 的槽就成了唯一看得见的东西，
-     * "进度"这个唯一的信息反而没了。所以填充色显式给出强调色。
+     * 进度与滑杆的填充色仍显式给出：派生色板按 dark 算法算出来比品牌色暗，
+     * 而这两处是"进度"这一信息的唯一载体，必须是全屏最明确的强调。
      */
     Progress: { defaultColor: "var(--accent)", remainingColor: "var(--bg-3)" },
-    /*
-     * 滑杆必须手写轨道两色，不能靠派生。
-     *
-     * 已覆盖段（trackBg）默认由 colorPrimaryBorder 派生、未覆盖段（railBg）由 colorFillSecondary 派生，
-     * 而本主题的 colorPrimary/colorBgBase 是 CSS 变量字符串——AntD 在 JS 里做色值运算时解不开它们，
-     * 派生结果会塌到近似同一个暗色（实测 rail = rgba(255,255,255,0.08)、track = #0e0e0e，
-     * 而页面底色是 #0d0d0f）。表现出来就是"进度和背景分不清"，两处滑杆（笔径、候选数）一起中招。
-     *
-     * 所以两段都取固定色值：未覆盖段用 --line-2（为"在任何面上都看得见的界线"而设，能自适应所在的深色面），
-     * 已覆盖段与滑块用唯一强调色琥珀——滑杆的"进度"本就该是全屏最明确的一处强调。
-     */
     Slider: {
       railBg: "var(--line-2)",
       railHoverBg: "var(--line-2)",
