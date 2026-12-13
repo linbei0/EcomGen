@@ -244,7 +244,7 @@ export type ProviderList = Static<typeof ProviderList>;
 export const UpdateProviderInput = Type.Object(
   {
     name: Type.Optional(Type.String({ minLength: 1 })),
-    baseUrl: Type.Optional(Type.String({ format: "uri" })),
+    baseUrl: Type.Optional(Type.String({ format: "uri", description: "Changing the saved URL requires apiKey. A single trailing slash is optional for URLs without a query or fragment." })),
     reasoningProtocol: Type.Optional(
       Type.Union([Type.Literal("openai"), Type.Literal("dashscope_qwen"), Type.Literal("openai_responses")]),
     ),

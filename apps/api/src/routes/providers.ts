@@ -11,7 +11,7 @@ import {
   type PromptSegmentationProtocol,
 } from "@ecomgen/providers";
 import type { ProviderRecord } from "@ecomgen/core";
-import { CreateProviderInput, DiscoverProviderModelsInput, TestProviderInput, UpdateProviderInput } from "@ecomgen/contracts";
+import { CreateProviderInput, DiscoverProviderModelsInput, sameProviderBaseUrl, TestProviderInput, UpdateProviderInput } from "@ecomgen/contracts";
 import type { ReasoningProtocolProfile } from "@ecomgen/contracts";
 import type { ApiContext } from "../context.js";
 import { ApiError } from "../errors.js";
@@ -20,6 +20,17 @@ import { parseBody } from "../http-input.js";
 import { enumValue, normalizeModels, parameter, readOptionalText, readText } from "../input-normalizers.js";
 
 function publicProvider(value: ProviderRecord): object { const { encryptedApiKey, ...provider } = value; return { ...provider, hasApiKey: Boolean(encryptedApiKey) }; }
+
+// 同一网关的不同路径也可能属于不同服务，复用密钥前必须核对完整地址。
+function resolveProviderConnection(provider: ProviderRecord, input: { baseUrl?: string; apiKey?: string }) {
+  const baseUrl = readOptionalText(input.baseUrl) ?? provider.baseUrl;
+  const apiKey = readOptionalText(input.apiKey);
+  if (apiKey) return { baseUrl, apiKey };
+  if (!sameProviderBaseUrl(baseUrl, provider.baseUrl)) {
+    throw new ApiError(400, "VALIDATION_ERROR", "服务地址已变更，请重新输入 API Key");
+  }
+  return { baseUrl: provider.baseUrl, apiKey };
+}
 
 export function registerProviderRoutes(app: FastifyInstance, ctx: ApiContext): void {
   const { repository, secrets, events } = ctx;
@@ -36,21 +47,24 @@ export function registerProviderRoutes(app: FastifyInstance, ctx: ApiContext): v
     const id = parameter(request, "providerId"); const current = repository.getProvider(id); if (!current) missing("provider", id);
     const body = parseBody(UpdateProviderInput, request.body);
     const reasoningProtocol = body.reasoningProtocol === undefined ? current.reasoningProtocol : enumValue<ReasoningProtocolProfile>(body.reasoningProtocol, ["openai", "dashscope_qwen", "openai_responses"], "reasoningProtocol");
-    const record = repository.saveProvider({ id, name: readOptionalText(body.name) ?? current.name, baseUrl: readOptionalText(body.baseUrl) ?? current.baseUrl, reasoningProtocol, encryptedApiKey: body.apiKey ? secrets.encrypt(readText(body.apiKey, "apiKey")) : current.encryptedApiKey, models: body.models ? normalizeModels(body.models) : current.models });
+    const { baseUrl, apiKey } = resolveProviderConnection(current, body);
+    const record = repository.saveProvider({ id, name: readOptionalText(body.name) ?? current.name, baseUrl, reasoningProtocol, encryptedApiKey: apiKey ? secrets.encrypt(apiKey) : current.encryptedApiKey, models: body.models ? normalizeModels(body.models) : current.models });
     await events.publish("system", "provider.updated", publicProvider(record)); return publicProvider(record);
   });
   app.post("/api/v1/providers/discover-models", async (request) => {
     const body = parseBody(DiscoverProviderModelsInput, request.body);
-    // providerId 命中已保存记录时允许省略 baseUrl/apiKey（编辑表单不回显密钥也能拉取）；
-    // 显式提供的值覆盖存储值，覆盖的是表单里已修改但尚未保存的连接信息。
-    let baseUrl = readOptionalText(body.baseUrl);
-    let apiKey = readOptionalText(body.apiKey);
+    let baseUrl: string | undefined;
+    let apiKey: string | undefined;
     if (body.providerId !== undefined) {
       const providerId = readText(body.providerId, "providerId");
       const provider = repository.getProvider(providerId);
       if (!provider) missing("provider", providerId);
-      baseUrl = baseUrl ?? provider.baseUrl;
-      apiKey = apiKey ?? secrets.decrypt(provider.encryptedApiKey);
+      const connection = resolveProviderConnection(provider, body);
+      baseUrl = connection.baseUrl;
+      apiKey = connection.apiKey ?? secrets.decrypt(provider.encryptedApiKey);
+    } else {
+      baseUrl = readOptionalText(body.baseUrl);
+      apiKey = readOptionalText(body.apiKey);
     }
     if (!baseUrl) throw new ApiError(400, "VALIDATION_ERROR", "baseUrl is required when providerId is absent");
     if (!apiKey) throw new ApiError(400, "VALIDATION_ERROR", "apiKey is required when providerId is absent");

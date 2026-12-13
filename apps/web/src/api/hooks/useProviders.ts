@@ -68,7 +68,7 @@ export function useTestProvider() {
   });
 }
 
-/** 保存前从 /models 拉取模型 ID 列表（契约 discoverProviderModels）；编辑态省略 apiKey 时服务端读取已存密钥。 */
+/** 保存前拉取模型列表，仅在沿用已保存地址时可省略 apiKey。 */
 export function useDiscoverProviderModels() {
   return useMutation({
     mutationFn: (body: DiscoverProviderModelsInput) =>

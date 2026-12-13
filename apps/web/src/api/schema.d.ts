@@ -2590,7 +2590,10 @@ export interface components {
         };
         UpdateProviderInput: {
             name?: string;
-            /** Format: uri */
+            /**
+             * Format: uri
+             * @description Changing the saved URL requires apiKey. A single trailing slash is optional for URLs without a query or fragment.
+             */
             baseUrl?: string;
             /** @enum {string} */
             reasoningProtocol?: "openai" | "dashscope_qwen" | "openai_responses";
@@ -2762,7 +2765,7 @@ export interface components {
             providerId?: string;
             /**
              * Format: uri
-             * @description Overrides the saved provider's base URL.
+             * @description Requires apiKey for a different URL. A single trailing slash is optional for URLs without a query or fragment.
              */
             baseUrl?: string;
             /** @description Overrides the saved provider's key; never returned in responses. */

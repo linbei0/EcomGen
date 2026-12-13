@@ -4817,6 +4817,7 @@ components:
           type: string
         baseUrl:
           format: uri
+          description: Changing the saved URL requires apiKey. A single trailing slash is optional for URLs without a query or fragment.
           type: string
         reasoningProtocol:
           type: string
@@ -5215,7 +5216,7 @@ components:
           type: string
         baseUrl:
           format: uri
-          description: Overrides the saved provider's base URL.
+          description: Requires apiKey for a different URL. A single trailing slash is optional for URLs without a query or fragment.
           type: string
         apiKey:
           minLength: 1

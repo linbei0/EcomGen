@@ -1,3 +1,4 @@
+import { sameProviderBaseUrl } from "@ecomgen/contracts";
 import { App, Button, Form, Input, Select, Switch, Tooltip } from "antd";
 import { CircleCheck, CircleX, ClipboardPaste, ListPlus, PlugZap, Plus, Trash2 } from "lucide-react";
 import { useState, type ClipboardEvent } from "react";
@@ -124,7 +125,6 @@ export function ProviderFormView({ view, onDone }: Props) {
     : { name: "", baseUrl: "", reasoningProtocol: "openai", apiKey: "", models: [EMPTY_MODEL_ROW] };
 
   const handleFinish = async (values: ProviderFormValues) => {
-    // 编辑时密钥可留空：契约中 apiKey 可选，省略表示保留原密钥
     const shared = {
       name: values.name.trim(),
       baseUrl: values.baseUrl.trim(),
@@ -193,23 +193,24 @@ export function ProviderFormView({ view, onDone }: Props) {
 
   const baseUrlFilled = (baseUrlValue ?? "").trim() !== "";
   const apiKeyFilled = (apiKeyValue ?? "").trim() !== "";
-  // 编辑态留空密钥时后端回退到已保存密钥，因此只要有 baseUrl 就能拉取
-  const discoverReady = baseUrlFilled && (Boolean(editing) || apiKeyFilled);
+  const canReuseKey = editing !== null && sameProviderBaseUrl((baseUrlValue ?? editing.baseUrl).trim(), editing.baseUrl);
+  const connectionChanged = !canReuseKey || apiKeyFilled;
+  const keyHint = editing ? "服务地址已变更，请重新输入 API Key" : "填写 API Key";
+  const discoverReady = baseUrlFilled && (canReuseKey || apiKeyFilled);
   const discoverHint = !baseUrlFilled
     ? "填写 Base URL 后可获取"
-    : !apiKeyFilled && !editing
-      ? "填写 API Key 后可获取"
+    : !discoverReady
+      ? keyHint
       : "从 Provider 的模型列表端点拉取，不消耗生图额度";
 
   const runDiscoverModels = async () => {
     const baseUrl = (form.getFieldValue("baseUrl") as string | undefined)?.trim() ?? "";
     const apiKey = (form.getFieldValue("apiKey") as string | undefined)?.trim() ?? "";
-    if (baseUrl === "" || (!editing && apiKey === "")) return;
+    if (!discoverReady) return;
     setDiscovery({ state: "loading" });
     try {
       const result = await discoverModels.mutateAsync({
         baseUrl,
-        // 编辑态留空密钥：后端读取已保存密钥，密钥从不回显到前端
         ...(apiKey === "" ? {} : { apiKey }),
         ...(editing ? { providerId: editing.id } : {}),
       });
@@ -343,15 +344,16 @@ export function ProviderFormView({ view, onDone }: Props) {
       <Form.Item
         name="apiKey"
         label="API Key"
-        rules={editing ? [] : [{ required: true, message: "填写 API Key" }]}
+        dependencies={["baseUrl"]}
+        rules={canReuseKey ? [] : [{ required: true, whitespace: true, message: "填写 API Key" }]}
         extra={
-          editing
+          canReuseKey
             ? "留空则保留原密钥；密钥仅通过 API 加密保存，任何响应都不会回传。"
-            : "密钥仅通过 API 加密保存，任何响应都不会回传。"
+            : editing && !apiKeyFilled ? keyHint : "密钥仅通过 API 加密保存，任何响应都不会回传。"
         }
       >
         <Input.Password
-          placeholder={editing ? "留空保留原密钥" : "sk-..."}
+          placeholder={canReuseKey ? "留空保留原密钥" : "sk-..."}
           autoComplete="off"
           onPaste={handleConnectionPaste("apiKey")}
         />
@@ -385,7 +387,7 @@ export function ProviderFormView({ view, onDone }: Props) {
         {(fields, { add, remove }) => (
           <div className={styles.modelList}>
             {fields.map((field, index) => {
-              const testRow = testRows[index];
+              const testRow = connectionChanged ? undefined : testRows[index];
               const kind = modelKinds[field.key] ?? models?.[field.name]?.kind ?? "";
               const persisted = Boolean(editing && editing.models.some((model) => model.id === (models?.[field.name]?.id ?? "").trim() && (model.segmentationProtocol ?? model.imageApiKind ?? "") === kind));
               return (
@@ -422,11 +424,11 @@ export function ProviderFormView({ view, onDone }: Props) {
                         ]}
                       />
                     </Form.Item>
-                    <Tooltip title={persisted ? "仅检测连通性，不消耗生图额度" : "保存后可测试"}>
+                    <Tooltip title={persisted && !connectionChanged ? "仅检测连通性，不消耗生图额度" : "保存后可测试"}>
                       <Button
                         size="small"
                         icon={<PlugZap size={14} strokeWidth={1.75} />}
-                        disabled={!persisted}
+                        disabled={!persisted || connectionChanged}
                         loading={testRow?.state === "loading"}
                         onClick={() => void runTest(index)}
                       >

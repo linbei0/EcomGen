@@ -25,6 +25,13 @@ export const DEFAULT_IMAGE_RESOLUTION = "1K" as const;
 export const DEFAULT_IMAGE_ASPECT_RATIO = "AUTO" as const;
 export const DEFAULT_CANDIDATES_PER_TYPE = 1;
 
+/** 与 Provider 客户端一样仅补齐路径末尾的斜杠，不改写查询参数或片段。 */
+export function sameProviderBaseUrl(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (/[?#]/.test(left) || /[?#]/.test(right)) return false;
+  return (left.endsWith("/") ? left : left + "/") === (right.endsWith("/") ? right : right + "/");
+}
+
 // resolveImageSize 与按模型分流的 resolveOpenAiImageSize 同主题，实现移至 image-model-params.ts 并经顶部 `export *` 导出。
 
 export function userAssetKindForRole(role: Static<typeof AssetRole>): Static<typeof UserAssetKind> {

@@ -744,6 +744,48 @@ describe("GET /api/v1/suites 分页与筛选", () => {
   });
 });
 
+describe("Provider 地址与密钥绑定", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("地址路径发生变化时，获取模型和保存都必须重新填写密钥", async () => {
+    const provider = saveProvider();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const baseUrl = "https://example.test/v2";
+    const discovery = await app.inject({ method: "POST", url: "/api/v1/providers/discover-models", payload: { providerId: provider.id, baseUrl } });
+    const update = await app.inject({ method: "PATCH", url: `/api/v1/providers/${provider.id}`, payload: { baseUrl } });
+    expect([discovery.statusCode, update.statusCode]).toEqual([400, 400]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(repository.getProvider(provider.id)).toEqual(provider);
+  });
+
+  it("仅增减末尾斜杠时沿用原地址和密钥，额外路径分隔符仍要求密钥", async () => {
+    for (const suffix of ["", "/"]) {
+      const baseUrl = "https://example.test/v1";
+      const provider = repository.saveProvider({ ...saveProvider(), baseUrl: baseUrl + suffix });
+      const update = (url: string) => app.inject({ method: "PATCH", url: `/api/v1/providers/${provider.id}`, payload: { baseUrl: url } });
+      expect((await update(baseUrl + (suffix ? "" : "/"))).statusCode).toBe(200);
+      expect((await update(baseUrl + "//")).statusCode).toBe(400);
+      expect(repository.getProvider(provider.id)).toMatchObject({ baseUrl: provider.baseUrl, encryptedApiKey: provider.encryptedApiKey });
+    }
+  });
+
+  it("新地址可用新密钥预览，保存后可在该地址复用", async () => {
+    const provider = saveProvider();
+    const connection = { baseUrl: "https://new.test/v1", apiKey: "replacement" };
+    const fetchMock = vi.fn(async (_url: URL, _init?: RequestInit) => Response.json({ data: [{ id: "m" }] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const discover = (payload: object) => app.inject({ method: "POST", url: "/api/v1/providers/discover-models", payload: { providerId: provider.id, ...payload } });
+    expect((await discover(connection)).statusCode).toBe(200);
+    expect(repository.getProvider(provider.id)).toEqual(provider);
+    const update = await app.inject({ method: "PATCH", url: `/api/v1/providers/${provider.id}`, payload: connection });
+    expect(update.statusCode).toBe(200);
+    expect((await discover({ baseUrl: connection.baseUrl + "/" })).statusCode).toBe(200);
+    expect(fetchMock.mock.calls.map(([url, init]) => [String(url), new Headers(init?.headers).get("authorization")]))
+      .toEqual(Array(2).fill(["https://new.test/v1/models", "Bearer replacement"]));
+  });
+});
+
 describe("POST /api/v1/providers/discover-models", () => {
   afterEach(() => vi.unstubAllGlobals());
 

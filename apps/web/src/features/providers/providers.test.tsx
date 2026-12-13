@@ -139,6 +139,28 @@ describe("设置抽屉 · Provider", () => {
     expect(screen.getAllByRole("button", { name: "添加模型" })).toHaveLength(2);
   });
 
+  it("编辑地址后需填写密钥才能获取模型，恢复原地址后仍可复用", async () => {
+    const user = userEvent.setup();
+    openDrawer();
+    await user.click(await screen.findByRole("button", { name: "编辑 OpenAI 官方" }));
+    const url = screen.getByLabelText("Base URL");
+    const discover = screen.getByRole("button", { name: "获取模型列表" });
+    fireEvent.change(url, { target: { value: "https://new.test/v1" } });
+    expect(await screen.findByText("服务地址已变更，请重新输入 API Key")).toBeInTheDocument();
+    expect(discover).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: /测试/ })[0]).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText("填写 API Key")).toBeInTheDocument();
+    const key = screen.getByLabelText("API Key");
+    await user.type(key, "replacement");
+    await waitFor(() => expect(discover).toBeEnabled());
+    await user.clear(key);
+    await waitFor(() => expect(discover).toBeDisabled());
+    fireEvent.change(url, { target: { value: PROVIDER_FIXTURE.baseUrl + "/" } });
+    await waitFor(() => expect(discover).toBeEnabled());
+    expect(screen.getAllByRole("button", { name: /测试/ })[0]).toBeEnabled();
+  });
+
   it("获取模型列表：编辑模式省略密钥并标记已添加模型", async () => {
     const user = userEvent.setup();
     let captured: unknown;
